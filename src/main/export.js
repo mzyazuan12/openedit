@@ -19,6 +19,159 @@ function toBuffer(data) {
   throw new Error("Expected binary data (Uint8Array, Float32Array or ArrayBuffer)");
 }
 
+// First path that does not exist yet: "clip.mp4", "clip (1).mp4", …
+function freePath(file) {
+  if (!fs.existsSync(file)) return file;
+  const ext = path.extname(file);
+  const stem = file.slice(0, file.length - ext.length);
+  for (let i = 1; ; i += 1) {
+    const next = `${stem} (${i})${ext}`;
+    if (!fs.existsSync(next)) return next;
+  }
+}
+
+// ------------------------------------------------------------- source frames
+// Sequential FFmpeg decoders for the export window: seeking a <video> element
+// for every output frame is far slower than reading the source once.
+
+function createDecoderPool({ ffmpegPath = bins.ffmpegPath, ffprobePath = bins.ffprobePath, readAhead = 3, maxSessions = 16 } = {}) {
+  const sessions = new Map();
+  const infoCache = new Map();
+
+  async function inspect(file) {
+    const stat = await fsp.stat(file);
+    const key = `${file}|${stat.mtimeMs}|${stat.size}`;
+    if (!infoCache.has(key)) {
+      const { stdout } = await bins.run(ffprobePath, ["-v", "error", "-select_streams", "v:0", "-show_entries",
+        "stream=codec_name,pix_fmt,color_space,color_range,color_transfer,width,height:stream_tags=alpha_mode", "-of", "json", file]);
+      const stream = JSON.parse(stdout.toString() || "{}").streams?.[0];
+      if (!stream) throw new Error(`No video stream in ${path.basename(file)}`);
+      infoCache.set(key, {
+        codec: stream.codec_name,
+        pixFmt: stream.pix_fmt,
+        colorSpace: stream.color_space,
+        colorRange: stream.color_range,
+        colorTransfer: stream.color_transfer,
+        width: stream.width,
+        height: stream.height,
+        alpha: String(stream.tags?.alpha_mode ?? stream.tags?.ALPHA_MODE ?? "") === "1",
+      });
+    }
+    return infoCache.get(key);
+  }
+
+  function get(id) {
+    const session = sessions.get(id);
+    if (!session) throw new Error(`Unknown decoder: ${id}`);
+    return session;
+  }
+
+  // { path, start (µs), rate (frames per source second), width, height }.
+  // `format` forces "rgba"; otherwise the source decides (see decodeFormat).
+  async function open({ path: file, start = 0, rate, width, height, format: wanted = null, owner = null } = {}) {
+    if (typeof file !== "string" || !path.isAbsolute(file)) throw new Error("Decoder needs an absolute file path");
+    width = Math.round(Number(width));
+    height = Math.round(Number(height));
+    if (!(width >= 2 && height >= 2 && width <= 8192 && height <= 8192)) throw new Error("Decoder size is out of range");
+    if (sessions.size >= maxSessions) throw new Error("Too many open decoders");
+    const info = await inspect(file);
+    if (A.HDR_TRANSFERS.has(info.colorTransfer)) return { unsupported: "hdr" };
+    const format = wanted === "rgba" ? "rgba" : A.decodeFormat(info, width, height);
+    const args = A.decodeArgs({ input: file, start: Math.max(0, Math.round(Number(start) || 0)), rate: Number(rate), width, height, info, format });
+    const child = spawn(ffmpegPath, args, { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+    const size = A.decodedBytes(format, width, height);
+    const session = { id: `dec_${crypto.randomBytes(6).toString("hex")}`, owner, child, ready: [], last: null, produced: 0, ended: false, error: null, wake: null, stderr: "" };
+    let buffer = Buffer.allocUnsafeSlow(size);
+    let filled = 0;
+    const wake = () => {
+      const fn = session.wake;
+      session.wake = null;
+      if (fn) fn();
+    };
+    child.stdout.on("data", (chunk) => {
+      let offset = 0;
+      while (offset < chunk.length) {
+        const n = Math.min(size - filled, chunk.length - offset);
+        chunk.copy(buffer, filled, offset, offset + n);
+        filled += n;
+        offset += n;
+        if (filled === size) {
+          session.ready.push({ index: session.produced, data: buffer });
+          session.produced += 1;
+          buffer = Buffer.allocUnsafeSlow(size);
+          filled = 0;
+        }
+      }
+      if (session.ready.length >= readAhead) child.stdout.pause();
+      wake();
+    });
+    child.stderr.on("data", (c) => (session.stderr = (session.stderr + c).slice(-4000)));
+    child.on("error", (e) => {
+      session.error = e;
+      session.ended = true;
+      wake();
+    });
+    child.on("close", (code) => {
+      if (code && !session.produced && !session.error) session.error = bins.processError(ffmpegPath, code, session.stderr);
+      session.ended = true;
+      wake();
+    });
+    sessions.set(session.id, session);
+    return { id: session.id, width, height, format, color: A.sourceColor(info) };
+  }
+
+  // Frame `index` of a session. Indices only move forward; asking past the end
+  // of the file returns the last picture.
+  async function frame(id, index) {
+    const session = get(id);
+    index = Math.max(0, Math.round(Number(index) || 0));
+    for (;;) {
+      if (session.last && session.last.index === index) return session.last;
+      if (session.last && index < session.last.index) throw new Error("Decoder cannot go backwards");
+      while (session.ready.length && session.ready[0].index <= index) session.last = session.ready.shift();
+      if (session.ready.length < readAhead && !session.ended) session.child.stdout.resume();
+      if (session.last && session.last.index === index) return session.last;
+      if (session.ended) {
+        if (session.error) throw session.error;
+        if (!session.last) throw new Error("The decoder produced no frames");
+        return session.last;
+      }
+      await new Promise((resolve) => {
+        const previous = session.wake;
+        session.wake = () => {
+          if (previous) previous();
+          resolve();
+        };
+      });
+      if (!sessions.has(id)) throw new Error("Decoder closed");
+    }
+  }
+
+  function close(id) {
+    const session = sessions.get(id);
+    if (!session) return false;
+    sessions.delete(id);
+    session.ready = [];
+    session.last = null;
+    session.ended = true;
+    if (session.child.exitCode == null) session.child.kill("SIGKILL");
+    const fn = session.wake;
+    session.wake = null;
+    if (fn) fn();
+    return true;
+  }
+
+  function closeOwner(owner) {
+    for (const session of [...sessions.values()]) if (session.owner === owner) close(session.id);
+  }
+
+  function closeAll() {
+    for (const id of [...sessions.keys()]) close(id);
+  }
+
+  return { open, frame, close, closeOwner, closeAll, inspect, sessions };
+}
+
 function createExporter({
   ffmpegPath = bins.ffmpegPath,
   openWindow = null, // (jobId, options) → { close() } | null
@@ -26,6 +179,7 @@ function createExporter({
   tmpRoot = os.tmpdir(),
   env = null, // { platform, arch, encoders: Set } — defaults to the bundled ffmpeg's encoders
   progressInterval = 100,
+  log = (line) => console.log(line),
 } = {}) {
   const jobs = new Map();
 
@@ -112,7 +266,8 @@ function createExporter({
 
   async function start(raw) {
     const options = A.normalizeExportOptions(raw);
-    const encEnv = env || { platform: process.platform, arch: process.arch, encoders: await bins.encoders() };
+    if (options.unique) options.path = freePath(options.path);
+    const encEnv = { ...(env || { platform: process.platform, arch: process.arch, encoders: await bins.encoders() }), software: Boolean(raw.software) };
     const id = `exp_${Date.now().toString(36)}${crypto.randomBytes(3).toString("hex")}`;
     await fsp.mkdir(path.dirname(options.path), { recursive: true });
     const tmpDir = await fsp.mkdtemp(path.join(tmpRoot, "openedit-export-"));
@@ -169,8 +324,8 @@ function createExporter({
     ensureRunning(j);
     if (j.options.audioOnly) return { frame: 0 };
     const buf = toBuffer(data);
-    const expected = j.options.width * j.options.height * 4;
-    if (buf.length !== expected) throw new Error(`Frame is ${buf.length} bytes, expected ${expected} (${j.options.width}x${j.options.height} RGBA)`);
+    const expected = A.frameBytes(j.options);
+    if (buf.length !== expected) throw new Error(`Frame is ${buf.length} bytes, expected ${expected} (${j.options.width}x${j.options.height} ${j.options.pixels === "i420" ? "I420" : "RGBA"})`);
     const ok = j.child.stdin.write(buf);
     j.framesWritten += 1;
     if (!ok) {
@@ -238,7 +393,10 @@ function createExporter({
       await fsp.rename(j.partial, options.path);
       j.status = "done";
       j.stage = "done";
-      progress(j, { done: true, path: options.path }, true);
+      const elapsed = (Date.now() - j.startedAt) / 1000;
+      const what = options.audioOnly ? `${(options.duration / 1e6).toFixed(1)} s of audio` : `${j.framesWritten} frames ${options.width}x${options.height} ${options.codec}`;
+      log(`[export] ${what} in ${elapsed.toFixed(2)} s${options.audioOnly ? "" : ` (${(j.framesWritten / Math.max(0.001, elapsed)).toFixed(1)} fps)`}`);
+      progress(j, { done: true, path: options.path, elapsed }, true);
       await cleanup(j, { delayClose: 500 });
       return { path: options.path };
     } catch (e) {
@@ -277,4 +435,4 @@ function createExporter({
   return { start, job, frame, audio, finish, cancel, fail: failJob, windowGone, cancelAll, jobs };
 }
 
-module.exports = { createExporter, toBuffer };
+module.exports = { createExporter, createDecoderPool, freePath, toBuffer };

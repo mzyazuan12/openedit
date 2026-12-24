@@ -1,0 +1,7 @@
+.sc-strip { flex: 0 0 33%; display: flex; gap: 4px; min-height: 102px; }
+.sc-box { flex: 1; min-width: 0; background: #000; border-radius: 4px; padding: 8px; display: flex; }
+.sc-plot { flex: 1; min-width: 0; position: relative; }
+.sc-plot canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.sc-line { position: absolute; left: 0; right: 0; height: 1px; background: #d4a500; pointer-events: none; }
+.sc-line span { position: absolute; right: 0; bottom: 2px; font-size: 10px; color: #fff; background: #141414; border-radius: 4px; padding: 0 4px; line-height: 14px; }
+.sc-line span.below { bottom: auto; top: 2px; }

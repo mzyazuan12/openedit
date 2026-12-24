@@ -1,138 +1,445 @@
-import { useEffect, useState } from "react";
+// The export window: cover preview on the left, the Video, Audio, GIF and
+// Captions groups on the right, then the exporting and finished pages.
+//
+// Opened with useEditor `exportOpen: true`, or `exportOpen: { batch: ids }`
+// to write each listed clip as its own file.
+
+import { useEffect, useMemo, useState } from "react";
 import { useEditor } from "../store.js";
 import { bridge } from "../bridge.js";
-import { Icon } from "../components/Icon.jsx";
 import { projectDuration, US } from "../../engine/project.js";
+import { compoundPath, rootProject } from "../../engine/ops.js";
+import { Combo } from "../export-ui/Combo.jsx";
+import { useExportQueue, overallProgress } from "../export-ui/queue.js";
+import { renderStill } from "../export-ui/still.js";
+import { useModalKeys } from "../export-ui/useModalKeys.js";
+import {
+  AUDIO_FORMATS, BITRATE_MODES, CAPTION_FORMATS, CODECS, FRAME_RATES, GIF_MAX_SECONDS, GIF_RESOLUTIONS, RATE_CONTROLS,
+  bitrateKbps, buildBatchTasks, buildTasks, captionCues, codecById, estimateBytes, exportRange, fileName, formatClock,
+  formatSize, hasRateControl, isProRes, outputSize, resolutionsFor, usesBitrate,
+} from "../export-ui/options.js";
+import "../export-ui/export.css";
 
-const RESOLUTIONS = [["480p", 480], ["720p", 720], ["1080p", 1080], ["2K", 1440], ["4K", 2160]];
-const CODECS = [["h264", "H.264", "mp4"], ["hevc", "HEVC", "mp4"], ["prores422", "Apple ProRes 422", "mov"], ["prores4444", "Apple ProRes 4444", "mov"], ["vp9", "VP9", "webm"]];
+export { bitrateKbps };
 
-export function ExportDialog({ project }) {
-  const close = () => useEditor.setState({ exportOpen: false });
-  const [name, setName] = useState(project.name);
-  const [path, setPath] = useState("");
-  const [video, setVideo] = useState(true);
-  const [res, setRes] = useState(1080);
-  const [fps, setFps] = useState(project.fps || 30);
-  const [codec, setCodec] = useState("h264");
-  const [bitrate, setBitrate] = useState("recommended");
-  const [customKbps, setCustomKbps] = useState(12000);
-  const [audio, setAudio] = useState(true);
-  const [audioFormat, setAudioFormat] = useState("mp3");
-  const [gif, setGif] = useState(false);
-  const [job, setJob] = useState(null);
-  const [progress, setProgress] = useState(null);
-  const cover = typeof window.__openeditSnapshot === "function" ? window.__openeditSnapshot() : null;
+const STORE_KEY = "openedit.export";
+const DEFAULTS = {
+  video: true, audio: false, gif: false, captions: false,
+  res: 1080, bitrate: "recommended", customKbps: 12000, rateControl: "vbr", codec: "h264", format: "mp4",
+  audioFormat: "mp3", gifRes: 320, captionFormat: "srt", addCover: true, folder: "",
+};
 
-  useEffect(() => bridge.export.onProgress?.((p) => {
-    if (!job || p.jobId === job.jobId) setProgress(p);
-  }), [job]);
+function remembered() {
+  try {
+    return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(STORE_KEY) || "{}") };
+  } catch {
+    return { ...DEFAULTS };
+  }
+}
 
-  // Output size: the short side is `res`, keeping the project's aspect ratio.
-  const size = () => {
-    const { width, height } = project.canvas;
-    const shortSide = Math.min(width, height);
-    const k = res / shortSide;
-    const even = (v) => Math.max(2, Math.round((v * k) / 2) * 2);
-    return [even(width), even(height)];
+export function ExportDialog({ project: open_ }) {
+  // With a compound clip open, the whole timeline is still what gets exported.
+  const inCompound = compoundPath(open_).length > 0;
+  const project = useMemo(() => rootProject(open_), [open_]);
+  const exportOpen = useEditor((s) => s.exportOpen);
+  const marked = useEditor((s) => (inCompound ? null : s.range));
+  const status = useExportQueue((s) => s.status);
+  const batch = typeof exportOpen === "object" && exportOpen?.batch?.length ? exportOpen.batch : null;
+
+  const [settings, setSettings] = useState(() => ({ ...remembered(), fps: project.fps || 30 }));
+  const [title, setTitle] = useState(() => fileName(project.name));
+  const [open, setOpen] = useState(() => ({ video: true, audio: false, gif: false, captions: false }));
+  const [disk, setDisk] = useState(null); // { exists, free }
+  const set = (patch) => setSettings((s) => ({ ...s, ...patch }));
+
+  const close = () => {
+    const queue = useExportQueue.getState();
+    if (queue.status === "running") useEditor.getState().showToast("Your export will continue in the background.");
+    else queue.reset();
+    useEditor.setState({ exportOpen: false });
   };
+  useModalKeys(close);
 
-  const start = async () => {
-    const [width, height] = size();
-    const format = gif ? "gif" : video ? CODECS.find((c) => c[0] === codec)[2] : audioFormat;
-    let out = path;
-    if (!out && bridge.export.choosePath) out = await bridge.export.choosePath({ format, name });
-    if (!out) return;
-    setPath(out);
+  // A finished export from an earlier visit is not shown again.
+  useEffect(() => {
+    useExportQueue.getState().reset();
+  }, []);
+
+  useEffect(() => {
+    const { fps, ...keep } = settings;
     try {
-      const result = await bridge.export.start({
-        project, path: out, width, height, fps: Number(fps), codec: gif ? "gif" : codec, format,
-        // H.264 / HEVC follow the bitrate ladder; other codecs keep their quality modes.
-        bitrate: bitrate === "custom" ? { mode: "custom", kbps: customKbps } : codec === "h264" || codec === "hevc" ? { mode: "custom", kbps: bitrateKbps(bitrate, res, Number(fps), codec) } : bitrate,
-        audioOnly: !video && !gif, includeAudio: audio && !gif, range: { start: 0, end: projectDuration(project) },
-      });
-      setJob(result);
-      setProgress({ frame: 0, frames: result.frames });
-    } catch (error) {
-      setProgress({ error: error.message });
+      localStorage.setItem(STORE_KEY, JSON.stringify(keep));
+    } catch {
+      // Private storage full or blocked: the window just opens with defaults.
     }
+  }, [settings]);
+
+  useEffect(() => {
+    if (!settings.folder) bridge.app?.paths?.().then((p) => setSettings((s) => (s.folder ? s : { ...s, folder: p.videos })));
+  }, [settings.folder]);
+
+  useEffect(() => {
+    let live = true;
+    if (settings.folder) bridge.xport?.folderInfo?.(settings.folder).then((info) => live && setDisk(info));
+    return () => {
+      live = false;
+    };
+  }, [settings.folder]);
+
+  const duration = projectDuration(project);
+  const range = batch ? { start: 0, end: duration, partial: false } : exportRange(marked, duration);
+  const clips = useMemo(() => {
+    if (!batch) return [];
+    return project.tracks.flatMap((t) => t.segments).filter((s) => batch.includes(s.id) && ["video", "image", "audio"].includes(project.materials[s.materialId]?.kind));
+  }, [project, exportOpen]);
+  const seconds = batch ? clips.reduce((n, s) => n + s.duration, 0) / US : (range.end - range.start) / US;
+  const hasCaptions = !batch && captionCues(project, range).length > 0;
+  const gifTooLong = seconds > GIF_MAX_SECONDS;
+  const active = {
+    ...settings,
+    gif: settings.gif && !gifTooLong && !batch,
+    captions: settings.captions && hasCaptions,
+  };
+  const bytes = estimateBytes(active, project.canvas, seconds);
+  const short = disk?.free != null && disk.free < bytes * 1.2;
+  const nothing = !(active.video || active.audio || active.gif || active.captions) || seconds <= 0;
+  const entry = codecById(settings.codec);
+  const format = entry.formats.includes(settings.format) ? settings.format : entry.formats[0];
+  const [width, height] = outputSize(project.canvas, settings.res);
+  const mac = bridge.app?.platform ? bridge.app.platform === "darwin" : true;
+
+  const chooseFolder = async () => {
+    if (bridge.xport?.chooseFolder) {
+      const folder = await bridge.xport.chooseFolder({ defaultPath: settings.folder });
+      if (folder) set({ folder });
+      return;
+    }
+    // Without the folder chooser, a save dialog names both folder and title.
+    const kind = active.video ? format : settings.audioFormat;
+    const file = await bridge.export.choosePath?.({ format: kind, name: title });
+    if (!file) return;
+    const slash = Math.max(file.lastIndexOf("/"), file.lastIndexOf("\\"));
+    set({ folder: file.slice(0, slash) });
+    setTitle(fileName(file.slice(slash + 1).replace(/\.[^.]+$/, "")));
   };
 
-  const pct = progress?.frames ? Math.round((progress.frame / progress.frames) * 100) : progress?.done ? 100 : 0;
-  const [w, h] = size();
-  const seconds = projectDuration(project) / US;
-  const estimateMb = video ? (((bitrate === "custom" ? customKbps : bitrateKbps(bitrate, res, Number(fps), codec)) * seconds) / 8 / 1000).toFixed(0) : ((192 * seconds) / 8 / 1000).toFixed(1);
+  const start = () => {
+    const args = { settings: active, project, folder: settings.folder, title };
+    const tasks = batch ? buildBatchTasks({ ...args, segmentIds: batch }) : buildTasks({ ...args, range });
+    useExportQueue.getState().start(tasks, {
+      title: fileName(title),
+      seconds,
+      bytes,
+      fps: Number(settings.fps),
+      resolution: active.video ? `${width} × ${height}` : null,
+      format: [active.video && `${entry.label} / ${format.toUpperCase()}`, active.audio && settings.audioFormat.toUpperCase(), active.gif && "GIF", active.captions && settings.captionFormat.toUpperCase()].filter(Boolean).join(", "),
+      batch: Boolean(batch),
+    });
+  };
+
+  const pickCodec = (codec) => {
+    const next = codecById(codec);
+    const res = !isProRes(codec) && settings.res > 2160 ? 2160 : settings.res;
+    set({ codec, res, format: next.formats.includes(settings.format) ? settings.format : next.formats[0] });
+  };
+
+  const group = (id, label, body, { disabled = false, why } = {}) => (
+    <div>
+      <div className="xp-gh" title={disabled ? why : undefined}>
+        <Check on={active[id]} disabled={disabled} label={`Export ${label}`} onChange={(on) => { set({ [id]: on }); setOpen((o) => ({ ...o, [id]: on })); }} />
+        <button className="xp-gt" onClick={() => setOpen((o) => ({ ...o, [id]: !o[id] }))}>{label}</button>
+        <button className={`xp-chev ${open[id] ? "" : "shut"}`} title={open[id] ? "Collapse" : "Expand"} onClick={() => setOpen((o) => ({ ...o, [id]: !o[id] }))}><Chevron /></button>
+      </div>
+      {open[id] && <div className={`xp-gb ${active[id] ? "" : "off"}`}>{body}</div>}
+    </div>
+  );
+
+  const running = status === "running";
+  const finished = status === "done" || status === "failed";
 
   return (
-    <div className="modal-bg" onClick={() => !job && close()}>
-      <div className="modal" onClick={(e) => e.stopPropagation()}>
-        <div className="modal-h">Export<button className="iconbtn" onClick={close}><Icon name="close" /></button></div>
-        <div className="modal-b">
-          {!job ? (
-            <div className="export-grid">
-              <div>
-                <div className="cover-prev">{cover && <img src={cover} alt="" style={{ width: "100%", height: "100%", objectFit: "contain" }} />}</div>
-                <div style={{ color: "var(--text-3)", marginTop: 10 }}>{w} × {h} · {seconds.toFixed(1)} s · about {estimateMb} MB</div>
+    <div className="xp-bg" onKeyDown={(e) => e.stopPropagation()}>
+      <div className="xp-win" role="dialog" aria-label="Export">
+        <div className="xp-title">Export<button className="xp-x" title="Close" onClick={close}><CloseIcon /></button></div>
+        <div className="xp-body">
+          <Preview project={project} batch={batch ? clips.length : 0} locked={running || finished} addCover={settings.addCover} onAddCover={(addCover) => set({ addCover })} />
+
+          {!running && !finished && (
+            <div className="xp-right">
+              <div className="xp-row">
+                <label>Title</label>
+                <input className="xp-field" value={title} maxLength={50} onChange={(e) => setTitle(e.target.value)} />
               </div>
-              <div>
-                <div className="field"><label>Name</label><input type="text" value={name} onChange={(e) => setName(e.target.value)} /></div>
-                <div className="field"><label>Export to</label>
-                  <button className="btn" onClick={async () => setPath((await bridge.export.choosePath?.({ format: gif ? "gif" : video ? CODECS.find((c) => c[0] === codec)[2] : audioFormat, name })) || path)}>{path ? path.split("/").slice(-2).join("/") : "Choose…"}</button>
+              <div className="xp-row">
+                <label>Export to</label>
+                <div className={`xp-path ${short ? "short" : ""}`} title={settings.folder}>{"\u200e"}{settings.folder || "Choose a folder"}</div>
+                <button className="xp-folder" title="Select exporting path" onClick={chooseFolder}><FolderIcon /></button>
+              </div>
+              {disk && !disk.exists && <div className="xp-warn">*Check the export location.</div>}
+              <div className="xp-sep" />
+
+              {group("video", "Video", (
+                <>
+                  <div className="xp-row">
+                    <label>Resolution</label>
+                    <Combo label="Resolution" fill visible={10} value={settings.res} onChange={(res) => set({ res })} options={resolutionsFor(settings.codec).map(([l, v]) => [v, l])} />
+                  </div>
+                  {usesBitrate(settings.codec) && (
+                    <div className="xp-row">
+                      <label>Bit rate</label>
+                      <Combo label="Bit rate" width={156} value={settings.bitrate} options={BITRATE_MODES}
+                        onChange={(bitrate) => set({ bitrate, ...(bitrate === "custom" ? { customKbps: bitrateKbps("recommended", settings.res, Number(settings.fps), entry.codec) } : {}) })} />
+                    </div>
+                  )}
+                  {usesBitrate(settings.codec) && settings.bitrate === "custom" && (
+                    <>
+                      <div className="xp-row" title="Bit rate determines the quality of images: the higher it is, the sharper the picture and the larger the file.">
+                        <label />
+                        <KbpsInput value={settings.customKbps} onChange={(customKbps) => set({ customKbps })} />
+                        <span>Kbps</span>
+                      </div>
+                      {hasRateControl(settings.codec) && (
+                        <div className="xp-row">
+                          <label>Rate control</label>
+                          <Combo label="Rate control" width={156} value={settings.rateControl} options={RATE_CONTROLS} onChange={(rateControl) => set({ rateControl })} />
+                        </div>
+                      )}
+                    </>
+                  )}
+                  <div className="xp-row">
+                    <label>Codec</label>
+                    <Combo label="Codec" width={156} visible={6} value={settings.codec} onChange={pickCodec} options={CODECS.filter((c) => mac || !c.mac).map((c) => [c.id, c.label])} />
+                  </div>
+                  <div className="xp-row">
+                    <label>Format</label>
+                    <Combo label="Format" width={156} value={format} onChange={(f) => set({ format: f })} options={entry.formats.map((f) => [f, f])} />
+                  </div>
+                  <div className="xp-row">
+                    <label>Frame rate</label>
+                    <Combo label="Frame rate" width={156} visible={7} value={Number(settings.fps)} onChange={(fps) => set({ fps })}
+                      options={[...new Set([...FRAME_RATES, project.fps || 30])].sort((a, b) => a - b).map((v) => [v, `${v}fps`])} />
+                  </div>
+                  {Number(settings.fps) !== (project.fps || 30) && <div className="xp-note warn" style={{ margin: "-10px 0 16px 80px" }}>Different from the project frame rate.</div>}
+                  <div className="xp-row">
+                    <label>Color space</label>
+                    <span className="xp-ro">Rec. 709 SDR</span>
+                  </div>
+                </>
+              ))}
+              <div className="xp-sep" />
+
+              {group("audio", "Audio", (
+                <div className="xp-row">
+                  <label>Format</label>
+                  <Combo label="Audio format" width={156} value={settings.audioFormat} onChange={(audioFormat) => set({ audioFormat })} options={AUDIO_FORMATS} />
                 </div>
-                <div className="group-h" style={{ marginTop: 14 }}><span>Video</span><button className={`toggle ${video ? "on" : ""}`} onClick={() => setVideo(!video)} /></div>
-                {video && (
-                  <>
-                    <div className="field"><label>Resolution</label><select value={res} onChange={(e) => setRes(Number(e.target.value))}>{RESOLUTIONS.map(([l, v]) => <option key={v} value={v}>{l}</option>)}</select></div>
-                    <div className="field"><label>Bit rate</label><select value={bitrate} onChange={(e) => setBitrate(e.target.value)}><option value="low">Lower</option><option value="recommended">Recommended</option><option value="high">Higher</option><option value="custom">Custom</option></select></div>
-                    {bitrate === "custom" && <div className="field"><label>Kbps</label><input type="number" min={500} max={200000} step={500} value={customKbps} onChange={(e) => setCustomKbps(Math.max(500, Number(e.target.value) || 500))} /></div>}
-                    <div className="field"><label>Codec</label><select value={codec} onChange={(e) => setCodec(e.target.value)}>{CODECS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
-                    <div className="field"><label>Format</label><span>{CODECS.find((c) => c[0] === codec)[2]}</span></div>
-                    <div className="field"><label>Frame rate</label><select value={fps} onChange={(e) => setFps(Number(e.target.value))}>{[24, 25, 29.97, 30, 50, 59.94, 60].map((v) => <option key={v} value={v}>{v} fps</option>)}</select></div>
-                  </>
-                )}
-                <div className="group-h" style={{ marginTop: 14 }}><span>Audio</span><button className={`toggle ${audio ? "on" : ""}`} onClick={() => setAudio(!audio)} /></div>
-                {audio && !video && <div className="field"><label>Format</label><select value={audioFormat} onChange={(e) => setAudioFormat(e.target.value)}>{["mp3", "wav", "aac", "flac"].map((f) => <option key={f}>{f}</option>)}</select></div>}
-                <div className="group-h" style={{ marginTop: 14 }}><span>Export GIF</span><button className={`toggle ${gif ? "on" : ""}`} onClick={() => setGif(!gif)} /></div>
-              </div>
-            </div>
-          ) : (
-            <div style={{ padding: "20px 0" }}>
-              <div style={{ marginBottom: 12 }}>{progress?.error ? `Export failed: ${progress.error}` : progress?.done ? "Export finished." : `Exporting… ${pct}%${progress?.fps ? ` · ${progress.fps.toFixed(0)} fps` : ""}`}</div>
-              <div className="progress"><div style={{ width: `${pct}%` }} /></div>
-              <div style={{ color: "var(--text-3)", marginTop: 10 }}>{job.path}</div>
+              ))}
+              {!batch && (
+                <>
+                  <div className="xp-sep" />
+                  {group("gif", "Export GIF", (
+                    <div className="xp-row">
+                      <label>Resolution</label>
+                      <Combo label="GIF resolution" width={156} value={settings.gifRes} onChange={(gifRes) => set({ gifRes })} options={GIF_RESOLUTIONS.map(([l, v]) => [v, l])} />
+                    </div>
+                  ), { disabled: gifTooLong, why: "Can't export. The video is too long." })}
+                  <div className="xp-sep" />
+                  {group("captions", "Captions", (
+                    <>
+                      <div className="xp-row">
+                        <label>Format</label>
+                        <Combo label="Caption format" width={156} value={settings.captionFormat} onChange={(captionFormat) => set({ captionFormat })} options={CAPTION_FORMATS} />
+                      </div>
+                      <div className="xp-note" style={{ marginTop: -10 }}>Character encoding: Unicode / UTF-8</div>
+                    </>
+                  ), { disabled: !hasCaptions, why: "There are no captions on the timeline." })}
+                </>
+              )}
             </div>
           )}
+          {(running || finished) && <div className="xp-mid">{running ? <ExportingCard /> : <FinishedCard />}</div>}
         </div>
-        <div className="modal-f">
-          {!job && <><button className="btn" onClick={close}>Cancel</button><button className="btn primary" disabled={!bridge.isNative} onClick={start}>Export</button></>}
-          {job && !progress?.done && !progress?.error && <button className="btn" onClick={() => bridge.export.cancel(job.jobId)}>Cancel</button>}
-          {job && (progress?.done || progress?.error) && (
-            <>
-              {progress?.done && <button className="btn" onClick={() => bridge.app?.reveal?.(job.path)}>Show in Finder</button>}
-              <button className="btn primary" onClick={close}>Done</button>
-            </>
-          )}
-        </div>
+
+        {!running && !finished && (
+          <div className="xp-bottom">
+            <div className="xp-info">
+              {short ? (
+                <><span className="xp-dot">!</span>The computer doesn't have enough space</>
+              ) : (
+                <><FilmIcon />Duration: {formatClock(seconds * US)}{range.partial ? " (selected range)" : ""}<span className="xp-gap" />Size: {formatSize(bytes)} (estimated)</>
+              )}
+            </div>
+            <button className="xp-btn" onClick={close}>Cancel</button>
+            <button className="xp-btn primary" disabled={nothing || !settings.folder || !bridge.isNative} onClick={start}>Export</button>
+          </div>
+        )}
+        {running && <RunningBar onClose={close} />}
+        {finished && <FinishedBar onClose={close} />}
       </div>
     </div>
   );
 }
 
-// Lower / Recommended / Higher in Mbps by height, codec and frame-rate band
-// (24/25, 29.97/30, 50, 59.94/60), the same ladder the reference editor uses.
-const BITRATES = {
-  480: { h264: [[1.2, 2, 4], [1.6, 3, 6], [2.8, 4, 8], [3.2, 5, 9]], hevc: [[1.2, 1.6, 4], [1.6, 2.4, 6], [2.8, 3.2, 8], [3.2, 4, 9]] },
-  720: { h264: [[4, 9, 12], [4.8, 9, 12], [6.4, 12, 15], [8, 14, 16]], hevc: [[4, 7.2, 12], [4.8, 7.2, 12], [6.4, 9.6, 15], [8, 11.2, 16]] },
-  1080: { h264: [[6.4, 11, 12], [8, 12, 15], [9.6, 16, 20], [11.2, 19, 22]], hevc: [[6.4, 8.8, 12], [8, 9.6, 15], [9.6, 12.8, 20], [11.2, 15.2, 22]] },
-  1440: { h264: [[10.4, 18, 23], [12, 18, 25], [14.4, 25, 32], [16.8, 29, 35]], hevc: [[10.4, 14.4, 23], [12, 14.4, 25], [14.4, 20, 32], [16.8, 23.2, 35]] },
-  2160: { h264: [[14.4, 24, 28], [20, 26, 35], [36, 48, 55], [40, 50, 60]], hevc: [[14.4, 19.2, 28], [20, 20.8, 35], [36, 38.4, 55], [40, 40, 60]] },
-};
+// ------------------------------------------------------------------- preview
 
-export function bitrateKbps(mode, res, fps, codec = "h264") {
-  if (typeof mode === "number") return mode;
-  const row = BITRATES[res] || BITRATES[1080];
-  const table = row[codec === "hevc" ? "hevc" : "h264"];
-  const band = fps <= 25 ? 0 : fps <= 30 ? 1 : fps <= 50 ? 2 : 3;
-  const i = mode === "low" ? 0 : mode === "high" ? 2 : 1;
-  return Math.round(table[band][i] * 1000);
+function Preview({ project, batch, locked, addCover, onAddCover }) {
+  const time = useEditor((s) => s.time);
+  const [picture, setPicture] = useState(null);
+  const cover = project.cover;
+
+  useEffect(() => {
+    if (batch) return undefined;
+    let live = true;
+    const image = cover?.image || cover?.path;
+    if (image) {
+      setPicture(/^(data:|blob:|oe-media:)/.test(image) ? image : bridge.media.fileUrl(image));
+      return undefined;
+    }
+    const scale = Math.min(640 / project.canvas.width, 640 / project.canvas.height, 1);
+    renderStill(project, cover?.time ?? time, project.canvas.width * scale, project.canvas.height * scale)
+      .then((canvas) => live && setPicture(canvas.toDataURL("image/jpeg", 0.85)))
+      .catch(() => live && setPicture(null));
+    return () => {
+      live = false;
+    };
+  }, [project, batch]);
+
+  const editCover = () => useEditor.setState({ dialogs: { cover: true } });
+
+  return (
+    <div className="xp-left">
+      <div className="xp-cover">
+        {batch ? (
+          <div className="xp-batch"><FilmIcon size={32} /><span className="xp-count">{batch}</span></div>
+        ) : (
+          <>
+            {picture && <img src={picture} alt="" />}
+            {!locked && <button className="xp-chip" onClick={editCover}><PenIcon />Edit cover</button>}
+            {!locked && cover && (
+              <div className="xp-cbtns">
+                <button title="Edit cover" onClick={editCover}><PenIcon size={12} /></button>
+                <button title="Delete cover" onClick={() => { const s = useEditor.getState(); s.commit({ ...s.project, cover: null }, { label: "Delete cover" }); }}><CloseIcon size={10} /></button>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+      {!batch && cover && !locked && (
+        <label className="xp-checklabel xp-addcover">
+          <Check on={addCover} label="Add cover to video" onChange={onAddCover} />
+          Add cover to video
+        </label>
+      )}
+    </div>
+  );
 }
+
+// ------------------------------------------------------------ exporting pages
+
+function ExportingCard() {
+  const info = useExportQueue((s) => s.info) || {};
+  const index = useExportQueue((s) => s.index);
+  const tasks = useExportQueue((s) => s.tasks);
+  return (
+    <div className="xp-card">
+      <h3>Exporting...</h3>
+      <dl className="xp-kv">
+        <dt>Title</dt><dd>{info.title}</dd>
+        <dt>Duration</dt><dd>{formatClock((info.seconds || 0) * US)}</dd>
+        <dt>Size</dt><dd>{formatSize(info.bytes || 0)} (estimated)</dd>
+        {info.resolution && <><dt>Resolution</dt><dd>{info.resolution}</dd></>}
+        <dt>Format</dt><dd>{info.format}</dd>
+        {tasks.length > 1 && <><dt>File</dt><dd>{index + 1} of {tasks.length}: {tasks[index]?.label}</dd></>}
+      </dl>
+    </div>
+  );
+}
+
+function RunningBar({ onClose }) {
+  const state = useExportQueue();
+  const percent = overallProgress(state) * 100;
+  const rendered = ((state.progress?.frame || 0) / (state.tasks[state.index]?.options?.fps || state.info?.fps || 30)) * US;
+  const home = () => {
+    onClose();
+    useEditor.getState().closeProject();
+  };
+  return (
+    <div className="xp-running">
+      <div className="xp-pct">
+        {percent.toFixed(1)}%<i />{formatClock(rendered)}
+        {state.progress?.fps > 0 && <><i />{Math.round(state.progress.fps)} fps</>}
+      </div>
+      <div className="xp-bar"><div style={{ width: `${percent}%` }} /></div>
+      <div className="xp-runbtns">
+        <button className="xp-btn h24" onClick={() => state.cancel()}>Cancel</button>
+        <button className="xp-btn h24" title="Your export will continue in the background, so you can edit other projects." onClick={home}>Back to home</button>
+      </div>
+    </div>
+  );
+}
+
+const DONE_TEXT = { video: "Video exported", audio: "Audio exported", gif: "GIF exported", captions: "Captions exported" };
+
+function FinishedCard() {
+  const { status, outputs, error, info } = useExportQueue();
+  const kinds = [...new Set(outputs.map((o) => o.kind))];
+  return (
+    <div className="xp-card done">
+      {status === "done" ? (
+        <>
+          <h3>{info?.batch ? "Clips exported" : kinds.length === 1 ? DONE_TEXT[kinds[0]] : "Export finished"}</h3>
+          {info?.batch && <div className="xp-fail">Open the folder to view them.</div>}
+        </>
+      ) : (
+        <>
+          <h3>Couldn't export. Try again.</h3>
+          <div className="xp-fail">{error}</div>
+        </>
+      )}
+      {outputs.map((o) => <div className="xp-fail" key={o.path}>{o.path}</div>)}
+    </div>
+  );
+}
+
+function FinishedBar({ onClose }) {
+  const outputs = useExportQueue((s) => s.outputs);
+  return (
+    <div className="xp-bottom">
+      <div className="xp-info">
+        {outputs.length > 0 && <button className="xp-btn h22" onClick={() => bridge.app?.reveal?.(outputs[0].path)}>Open folder</button>}
+      </div>
+      <button className="xp-btn h22" onClick={onClose}>Close</button>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------- controls
+
+function Check({ on, onChange, disabled = false, label }) {
+  return (
+    <button type="button" role="checkbox" aria-checked={on} aria-label={label} title={on ? "Turn off" : "Turn on"} disabled={disabled} className={`xp-check ${on ? "on" : ""}`} onClick={(e) => { e.preventDefault(); onChange(!on); }}>
+      {on && <svg width="10" height="10" viewBox="0 0 10 10"><path d="M1.8 5.2l2.2 2.2 4.2-4.8" fill="none" stroke="currentColor" strokeWidth="1.6" /></svg>}
+    </button>
+  );
+}
+
+function KbpsInput({ value, onChange }) {
+  const [text, setText] = useState(String(value));
+  useEffect(() => setText(String(value)), [value]);
+  const commit = () => {
+    const n = Math.round(Number(text));
+    const next = Number.isFinite(n) && n > 0 ? Math.min(500000, Math.max(100, n)) : value;
+    setText(String(next));
+    onChange(next);
+  };
+  return <input className="xp-custom" aria-label="Custom bit rate in Kbps" inputMode="numeric" value={text} onChange={(e) => { setText(e.target.value); const n = Number(e.target.value); if (n >= 100 && n <= 500000) onChange(Math.round(n)); }} onBlur={commit} onKeyDown={(e) => e.key === "Enter" && commit()} />;
+}
+
+const icon = (size, children) => (
+  <svg width={size} height={size} viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{ flex: "none" }}>{children}</svg>
+);
+const CloseIcon = ({ size = 14 }) => icon(size, <path d="M5 5l10 10M15 5L5 15" />);
+const FolderIcon = () => icon(14, <path d="M3 5h5l2 2h7v9H3z" />);
+const FilmIcon = ({ size = 20 }) => icon(size, <path d="M3 4h14v12H3zM6 4v12M14 4v12M3 8h3M3 12h3M14 8h3M14 12h3" />);
+const PenIcon = ({ size = 14 }) => icon(size, <path d="M4 16l1-4 8-8 3 3-8 8zM11 6l3 3" />);
+const Chevron = () => icon(14, <path d="M5 12l5-5 5 5" />);

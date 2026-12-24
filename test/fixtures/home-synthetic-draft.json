@@ -1,0 +1,87 @@
+{
+  "id": "A0B1C2D3-0000-4000-8000-000000000001",
+  "version": 360000,
+  "new_version": "197.0.0",
+  "name": "Synthetic trip",
+  "fps": 29.97,
+  "duration": 9000000,
+  "create_time": 1700000000,
+  "update_time": 1700003600,
+  "canvas_config": { "width": 1080, "height": 1920, "ratio": "9:16" },
+  "materials": {
+    "videos": [
+      { "id": "v1", "type": "video", "path": "/media/clip-a.mp4", "duration": 12000000, "width": 1920, "height": 1080, "has_audio": true, "material_name": "clip-a.mp4" },
+      { "id": "v2", "type": "video", "path": "##_draftpath_placeholder_ABC_##/Resources/clip-b.mov", "duration": 8000000, "width": 1280, "height": 720, "has_audio": false },
+      { "id": "p1", "type": "photo", "path": "/media/photo.jpg", "duration": 3000000, "width": 4000, "height": 3000 }
+    ],
+    "audios": [
+      { "id": "a1", "type": "music", "path": "/media/song.mp3", "duration": 30000000, "name": "song" }
+    ],
+    "texts": [
+      {
+        "id": "t1",
+        "content": "{\"text\":\"Hello\\nworld\",\"styles\":[{\"range\":[0,11],\"size\":8.0,\"bold\":true,\"fill\":{\"content\":{\"solid\":{\"color\":[1,0,0]}}},\"strokes\":[{\"content\":{\"solid\":{\"color\":[0,0,0]}},\"width\":0.08}]}]}",
+        "alignment": 1,
+        "font_size": 8
+      }
+    ],
+    "stickers": [
+      { "id": "s1", "name": "Local PNG", "path": "/media/star.png" },
+      { "id": "s2", "name": "Cloud", "resource_id": "7123" }
+    ],
+    "speeds": [
+      { "id": "sp1", "mode": 0, "speed": 2.0 },
+      { "id": "sp2", "mode": 1, "speed": 1.0, "curve_speed": { "speed_points": [{ "x": 0, "y": 1 }, { "x": 1, "y": 3 }] } }
+    ],
+    "transitions": [
+      { "id": "tr1", "name": "Blur", "duration": 600000 },
+      { "id": "tr2", "name": "CloudOnlyFlash", "duration": 500000 }
+    ],
+    "audio_fades": [{ "id": "af1", "fade_in_duration": 500000, "fade_out_duration": 1000000 }],
+    "canvases": [{ "id": "cv1", "type": "canvas_color", "color": "#112233", "blur": 0 }],
+    "video_effects": [{ "id": "ve1", "name": "Glitch" }],
+    "time_marks": [{ "id": "tm", "mark_items": [{ "id": "m1", "title": "Beat", "color": "#ff0000", "time_range": { "start": 2500000, "duration": 0 } }] }]
+  },
+  "tracks": [
+    {
+      "id": "trk-main", "type": "video", "flag": 0,
+      "segments": [
+        {
+          "id": "g1", "material_id": "v1", "speed": 2.0, "volume": 0.5, "reverse": false, "visible": true,
+          "source_timerange": { "start": 1000000, "duration": 8000000 },
+          "target_timerange": { "start": 0, "duration": 4000000 },
+          "clip": { "alpha": 0.8, "flip": { "horizontal": true, "vertical": false }, "rotation": 15, "scale": { "x": 1.5, "y": 1.5 }, "transform": { "x": 0.1, "y": 0.2 } },
+          "extra_material_refs": ["sp1", "tr1", "af1"]
+        },
+        {
+          "id": "g2", "material_id": "v2", "speed": 1.0, "volume": 1.0, "reverse": true,
+          "source_timerange": { "start": 0, "duration": 3000000 },
+          "target_timerange": { "start": 4000000, "duration": 3000000 },
+          "clip": { "alpha": 1, "flip": { "horizontal": false, "vertical": false }, "rotation": 0, "scale": { "x": 1, "y": 0.5 }, "transform": { "x": 0, "y": 0 } },
+          "extra_material_refs": ["sp2", "tr2"]
+        },
+        {
+          "id": "g3", "material_id": "p1",
+          "source_timerange": { "start": 0, "duration": 2000000 },
+          "target_timerange": { "start": 7000000, "duration": 2000000 },
+          "clip": { "scale": { "x": 1, "y": 1 }, "transform": { "x": 0, "y": 0 } },
+          "extra_material_refs": []
+        }
+      ]
+    },
+    { "id": "trk-audio", "type": "audio", "segments": [
+      { "id": "g4", "material_id": "a1", "volume": 0.8, "source_timerange": { "start": 5000000, "duration": 9000000 }, "target_timerange": { "start": 0, "duration": 9000000 }, "extra_material_refs": ["af1"] }
+    ] },
+    { "id": "trk-text", "type": "text", "segments": [
+      { "id": "g5", "material_id": "t1", "target_timerange": { "start": 1000000, "duration": 3000000 }, "clip": { "scale": { "x": 1, "y": 1 }, "transform": { "x": 0, "y": -0.6 }, "rotation": 0, "alpha": 1, "flip": {} } }
+    ] },
+    { "id": "trk-sticker", "type": "sticker", "segments": [
+      { "id": "g6", "material_id": "s1", "target_timerange": { "start": 0, "duration": 2000000 }, "clip": { "scale": { "x": 0.4, "y": 0.4 }, "transform": { "x": -0.5, "y": 0.5 } } },
+      { "id": "g7", "material_id": "s2", "target_timerange": { "start": 2000000, "duration": 2000000 }, "clip": {} }
+    ] },
+    { "id": "trk-pip", "type": "video", "flag": 2, "segments": [
+      { "id": "g8", "material_id": "v2", "speed": 1, "source_timerange": { "start": 0, "duration": 2000000 }, "target_timerange": { "start": 1000000, "duration": 2000000 }, "visible": false, "clip": { "scale": { "x": 0.3, "y": 0.3 }, "transform": { "x": 0.6, "y": -0.6 } } }
+    ] },
+    { "id": "trk-fx", "type": "effect", "segments": [{ "id": "g9", "material_id": "ve1", "target_timerange": { "start": 0, "duration": 1000000 } }] }
+  ]
+}

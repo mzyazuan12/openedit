@@ -90,3 +90,8 @@ export function mediaUrl(material) {
   const path = material.proxyPath || material.path;
   return bridge.media.fileUrl ? bridge.media.fileUrl(path) : path;
 }
+
+// Disk paths of files dropped from Finder (blob files in a plain browser have none).
+export function pathsOf(files) {
+  return [...files].map((file) => bridge.media.pathOf?.(file)).filter(Boolean);
+}

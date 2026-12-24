@@ -1,0 +1,66 @@
+/* Right panel: tab bar, body rhythm and the project details. The colour,
+   audio, text and video tool panels bring their own controls. */
+.inspector { background: var(--body); }
+.inspector .itabs { height: 42px; display: flex; gap: 0; padding: 0 4px; background: var(--head); overflow-x: auto; scrollbar-width: none; }
+.inspector .itabs::-webkit-scrollbar { height: 0; }
+.inspector .itab { padding: 0 13px; font-size: 12px; font-weight: 600; color: var(--text); display: inline-flex; align-items: center; flex: none; }
+.inspector .itab.on { color: var(--accent-2); }
+.inspector .itab.title { padding: 0 8px; }
+.inspector .ibody { padding: 16px 12px; }
+.inspector .clr-panel { margin: 0; flex: 1; min-height: 0; overflow-y: auto; }
+.inspector .clr-panel .clr-seg-block { position: sticky; top: 0; background: var(--body); z-index: 2; }
+.inspector .clr-bottom { bottom: 0; background: var(--head); }
+.inspector .au-panel, .inspector .tl-speed { padding-top: 0; }
+.inspector .ibody > .clr-group:not(:first-child), .inspector .ibody > * + .clr-group, .inspector .ibody > .clr-group + *,
+.inspector .ibody > * + .vt-groups, .inspector .ibody > * + .au-panel { border-top: 1px solid rgba(255,255,255,.08); margin-top: 16px; padding-top: 16px; }
+/* The last section of a borrowed panel already ends with a divider. */
+.inspector .ibody > .au-panel > .au-section:last-child, .inspector .ibody > .vt-groups > :last-child > .au-section:last-child, .inspector .ibody > .vt-groups > .au-section:last-child { border-bottom: 0; padding-bottom: 0; margin-bottom: 0; }
+
+.ins-spread { justify-content: space-between; }
+.ins-axis { display: inline-flex; align-items: center; gap: 4px; }
+.ins-axis + .ins-axis { margin-left: 8px; }
+.ins-axis em { font-style: normal; color: #808080; }
+.ins-align { display: flex; align-items: center; justify-content: space-between; height: 24px; }
+.ins-align button { width: 26px; height: 22px; border-radius: 4px; display: flex; align-items: center; justify-content: center; color: rgba(255,255,255,.85); }
+.ins-align button:hover:not(:disabled) { background: rgba(255,255,255,.08); }
+.ins-align button:disabled { opacity: .2; }
+.ins-align i { width: 1px; height: 14px; background: rgba(255,255,255,.12); }
+
+.ins-search { padding: 12px 12px 0; flex: none; }
+.ins-search input { width: 100%; height: 24px; border: 0; border-radius: 4px; background: #1c1c1c; padding: 0 8px; font-size: 11px; outline: none; }
+.inspector .ins-tiles { display: grid; grid-template-columns: repeat(auto-fill, 62px); gap: 10px; justify-content: space-between; align-content: start; }
+.ins-tile { width: 62px; height: 80px; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 11px; color: #808080; overflow: hidden; }
+.ins-tile b { font-weight: 400; max-width: 62px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ins-tile > span { width: 62px; height: 62px; flex: none; border-radius: 8px; background: #3b3b3b; border: 1.5px solid transparent; display: flex; align-items: center; justify-content: center; overflow: hidden; color: #d4d4d4; }
+.ins-tile.on { color: var(--accent-2); }
+.ins-tile.on > span { border-color: var(--accent); }
+.ins-tile i { width: 34px; height: 24px; border-radius: 4px; background: linear-gradient(135deg, #8f82ff, #4b3fc0); }
+
+.ins-foot { min-height: 36px; flex: none; background: var(--head); display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 0 12px; }
+.ins-foot .clr-btn { height: 20px; min-width: 72px; font-weight: 600; }
+.ins-foot.tall { flex-direction: column; align-items: stretch; justify-content: center; padding: 7px 12px; }
+.ins-duration { display: flex; align-items: center; gap: 8px; height: 22px; }
+.ins-duration > span:first-child { width: 48px; flex: none; }
+
+.ins-details { display: flex; flex-direction: column; gap: 16px; font-size: 11px; }
+.ins-details > div { display: grid; grid-template-columns: 100px 1fr; gap: 8px; }
+.ins-details span { color: var(--text-3); }
+.ins-details b { font-weight: 400; color: var(--text); word-break: break-all; user-select: text; }
+
+.ins-notice { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; text-align: center; padding: 24px; color: #808080; }
+.ins-notice svg { margin-bottom: 8px; }
+.ins-notice strong { color: var(--text); font-weight: 600; }
+
+.modal.ins-settings { width: 512px; border-radius: 8px; }
+.ins-form { display: flex; flex-direction: column; gap: 16px; padding: 16px 20px; min-height: 250px; }
+.ins-form strong { font-weight: 600; color: #fafafa; }
+.ins-form hr { width: 100%; border: 0; border-top: 1px solid rgba(255,255,255,.08); margin: 0; }
+.ins-form .clr-row > label { width: 110px; }
+.ins-input { width: 100%; height: 24px; border: 0; border-radius: 4px; background: #121212; padding: 0 8px; outline: none; }
+.ins-input:focus { box-shadow: inset 0 0 0 1px var(--accent); }
+.ins-actions { display: flex; justify-content: flex-end; gap: 8px; padding: 0 20px 20px; }
+
+/* Text panel tiles sit on the lighter body colour here. */
+.inspector .txt-tile, .inspector .txt-styletiles button, .inspector .txt-swatchgrid button, .inspector .txt-chips button, .inspector .txt-toggle, .inspector .txt-voices button { background: #3b3b3b; }
+.inspector .txt-chips button.on, .inspector .txt-toggle.on { background: #525252; }
+.ins-under { flex: none; padding: 12px; border-top: 1px solid rgba(255,255,255,.08); max-height: 45%; overflow-y: auto; }

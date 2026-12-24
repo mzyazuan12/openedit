@@ -107,7 +107,7 @@ function encodePngArgs({ width, height, output }) {
 }
 
 // Noise reduction strength: "low" | "medium" | "high" or a 0..1 amount
-// (the reference stores a 0..1 denoise rate). Returns an ffmpeg filter chain.
+// (the reference stores a 0..1 denoise rate).
 const DENOISE_LEVELS = { low: 0.35, medium: 0.6, high: 0.9 };
 function denoiseAmount(strength) {
   if (typeof strength === "string" && strength in DENOISE_LEVELS) return DENOISE_LEVELS[strength];
@@ -119,13 +119,9 @@ function denoiseAmount(strength) {
 // The floor handed to afftdn sits a few dB above it (more for stronger
 // settings), and the reduction depth grows with the amount.
 function afftdnFor(amount, noiseDb) {
-  const floor = Number.isFinite(noiseDb) ? clamp(Math.round(noiseDb + 1 + amount * 9), -80, -20) : -50;
+  const floor = Number.isFinite(noiseDb) ? clamp(Math.round(noiseDb + amount * 6), -80, -20) : -50;
   const nr = +(8 + amount * 32).toFixed(1);
-  return `afftdn=nr=${nr}:nf=${floor}:tn=1`;
-}
-
-function denoiseFilter(strength = "medium", noiseDb = null) {
-  return ["highpass=f=60", afftdnFor(denoiseAmount(strength), noiseDb)].join(",");
+  return `afftdn=nr=${nr}:nf=${floor},atrim=start=0.025,asetpts=PTS-STARTPTS`; // the filter runs 25 ms late
 }
 
 // Voice enhancement: rumble cut, denoise, de-mud, presence and air EQ,
@@ -214,7 +210,6 @@ module.exports = {
   encodePngArgs,
   DENOISE_LEVELS,
   denoiseAmount,
-  denoiseFilter,
   enhanceFilter,
   LOUDNESS_PRESETS,
   loudnessTarget,

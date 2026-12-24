@@ -1,6 +1,6 @@
 "use strict";
 // Clip audio processing in the main process (ffmpeg child processes):
-// denoise, enhance, two-pass loudness normalisation, and the basic mid/side
+// enhance, two-pass loudness normalisation, and the basic mid/side
 // fallback for separation when the HT-Demucs model cannot be used.
 
 const { ffmpegPath } = require("../bins");
@@ -69,12 +69,6 @@ async function normalize({ path: file, start, duration, output, channels, target
   return { target: lufs, measured: Number(measured.input_i) };
 }
 
-async function denoise({ path: file, start, duration, output, channels, strength }) {
-  const noiseDb = await measureNoiseFloor({ path: file, start, duration });
-  await render({ path: file, start, duration, af: ff.denoiseFilter(strength, noiseDb), output, channels });
-  return { strength: ff.denoiseAmount(strength), noiseFloor: noiseDb == null ? null : Math.round(noiseDb * 10) / 10 };
-}
-
 async function enhance({ path: file, start, duration, output, channels, intensity = 60, target = -16, truePeak = -1 }) {
   const pre = ff.enhanceFilter(intensity, await measureNoiseFloor({ path: file, start, duration }));
   try {
@@ -99,4 +93,4 @@ async function basicSeparation({ path: file, start, duration, output, stem }) {
   await render({ path: file, start, duration, filterComplex: basicSeparationGraph(stem), output, channels: 2 });
 }
 
-module.exports = { noiseFloorDb, measureNoiseFloor, measureLoudness, normalize, denoise, enhance, basicSeparation, basicSeparationGraph, render };
+module.exports = { noiseFloorDb, measureNoiseFloor, measureLoudness, normalize, enhance, basicSeparation, basicSeparationGraph, render };

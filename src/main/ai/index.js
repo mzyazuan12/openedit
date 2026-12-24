@@ -219,12 +219,15 @@ function createAi({ userData, emit = () => {}, env = process.env, platform = pro
     const durUs = int(duration) || Math.max(0, media.duration - startUs);
     const channels = clamp(media.channels || 2, 1, 2);
     const options = task === "denoise" ? { strength } : task === "enhance" ? { intensity, target: target ?? -16 } : task === "normalize" ? { target: ff.loudnessTarget(target) } : {};
-    const output = await outputPath(task, "wav", await fileKey(file), startUs, durUs, options, "v1");
+    const output = await outputPath(task, "wav", await fileKey(file), startUs, durUs, options, "v2");
     const done = async (extra = {}) => ({ path: output, duration: await wavDuration(output), ...extra });
     if (exists(output) && task !== "vocals" && task !== "instrumental") return done();
     progress("audio", null, task === "normalize" ? "Measuring loudness…" : "Processing audio…", { op: task });
     const range = { path: file, start: startUs, duration: durUs, output, channels };
-    if (task === "denoise") return done(await ffmpegJobs(() => audio.denoise({ ...range, strength })));
+    if (task === "denoise") {
+      await pool.run("audio", "denoise", { ...range, strength }, relay("audio"));
+      return done();
+    }
     if (task === "enhance") return done(await ffmpegJobs(() => audio.enhance({ ...range, intensity, target: target ?? -16, truePeak })));
     if (task === "normalize") {
       const info = await ffmpegJobs(() => audio.normalize({ ...range, target, truePeak }));
@@ -232,10 +235,12 @@ function createAi({ userData, emit = () => {}, env = process.env, platform = pro
       return done(info);
     }
     // vocals / instrumental
-    if (exists(output)) return done({ quality: exists(`${output}.basic`) ? "basic" : "high" });
+    // A result from the simple fallback is tried again with the model.
+    if (exists(output) && !exists(`${output}.basic`)) return done({ quality: "high" });
     try {
       const modelPath = await ensureModel("htdemucs", "audio");
       await pool.run("audio", "separate", { path: file, start: startUs, duration: durUs, stem: task, output, modelPath }, relay("audio"));
+      await fsp.rm(`${output}.basic`, { force: true });
       return done({ quality: "high", model: "htdemucs" });
     } catch (e) {
       console.warn("[openedit] HT-Demucs separation failed, using the mid/side fallback:", e.message);

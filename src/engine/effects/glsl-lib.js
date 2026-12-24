@@ -108,8 +108,16 @@ float sdHeart(vec2 p) {
   p.x = abs(p.x);
   vec2 q = rot2(PI * 0.25) * (p - vec2(0.0, -0.1));
   float box = sdRoundBox(q, vec2(0.5), 0.0);
-  float disc = length(p - vec2(0.35355, 0.25355)) - 0.5;
-  return min(box, disc) / 0.86;
+  vec2 centre = vec2(0.35355, 0.25355);
+  float disc = length(p - centre) - 0.5;
+  // Measured to the outline only (bottom edge and lobe arc), so a soft edge
+  // shows no seams where the two shapes overlap.
+  vec2 a = vec2(0.0, -0.80711), b = vec2(0.70711, -0.1);
+  float h = clamp(dot(p - a, b - a) / dot(b - a, b - a), 0.0, 1.0);
+  float edge = length(p - a - (b - a) * h);
+  vec2 d = p - centre;
+  float arc = d.x + d.y >= 0.0 ? abs(length(d) - 0.5) : min(length(p - b), length(p - vec2(0.0, 0.60711)));
+  return (min(box, disc) < 0.0 ? -1.0 : 1.0) * min(edge, arc) / 0.86;
 }
 // n-pointed star, outer radius r, inner radius r * inner, first point up.
 float sdStar(vec2 p, float r, float n, float inner) {

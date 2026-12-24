@@ -10,6 +10,8 @@ const { createProjects } = require("./projects");
 const { createExporter } = require("./export");
 const { VIDEO_FORMATS, AUDIO_FORMATS } = require("./export-args");
 const { createAi, registerAiIpc } = require("./ai");
+const { ffmpegPath, ffprobePath } = require("./bins");
+const home = require("./features/home");
 
 const DEV = process.env.OPENEDIT_DEV === "1";
 const DEV_URL = "http://localhost:5199";
@@ -18,8 +20,10 @@ const INDEX_HTML = path.join(ROOT, "dist", "renderer", "index.html");
 const PRELOAD = path.join(__dirname, "preload.js");
 
 registerScheme(protocol); // must run before "ready"
+home.applyStartupFlags(app); // hardware decoding on or off, from Settings
 
 let mainWindow = null;
+let quitRequested = false;
 let media;
 let projects;
 let exporter;
@@ -44,11 +48,11 @@ function createMainWindow() {
   mainWindow = new BrowserWindow({
     width: 1440,
     height: 900,
-    minWidth: 1100,
-    minHeight: 700,
-    backgroundColor: "#141414",
+    minWidth: 1268,
+    minHeight: 650,
+    backgroundColor: "#1c1c1c",
     titleBarStyle: "hidden",
-    trafficLightPosition: { x: 12, y: 9 },
+    trafficLightPosition: { x: 10, y: 11 },
     show: false,
     title: "Openedit",
     webPreferences: webPreferences(),
@@ -59,8 +63,31 @@ function createMainWindow() {
     // Hidden export windows would otherwise keep the app alive on Windows/Linux.
     if (process.platform !== "darwin") app.quit();
   });
+  saveBeforeClosing(mainWindow);
   loadRenderer(mainWindow).catch((e) => console.error("[openedit] failed to load renderer:", e.message));
   return mainWindow;
+}
+
+// Holds a closing window open until the editor has written its last edits.
+function saveBeforeClosing(win) {
+  let saved = false;
+  win.on("close", (event) => {
+    if (saved || win.webContents.isCrashed()) return;
+    event.preventDefault();
+    if (win.saving) return;
+    win.saving = true;
+    const finish = () => {
+      if (saved) return;
+      saved = true;
+      clearTimeout(timer);
+      if (quitRequested) app.quit();
+      else if (!win.isDestroyed()) win.close();
+    };
+    // A page that stopped answering must not keep the app open for ever.
+    const timer = setTimeout(finish, 5000);
+    ipcMain.once("app:flushed", finish);
+    win.webContents.send("app:flush");
+  });
 }
 
 function openExportWindow(jobId, options) {
@@ -103,7 +130,7 @@ function appPaths() {
   const userData = app.getPath("userData");
   return {
     userData,
-    cache: path.join(userData, "cache"),
+    cache: home.cacheDir(app),
     projects: projects.root,
     temp: app.getPath("temp"),
     home: os.homedir(),
@@ -131,7 +158,7 @@ function registerIpc() {
   handle("project:duplicate", (id) => projects.duplicate(id));
   handle("project:rename", (id, name) => projects.rename(id, name));
 
-  handle("export:start", (options) => exporter.start(options));
+  handle("export:start", (options) => exporter.start({ ...options, software: !home.readSettingsSync(app).hardwareEncode }));
   handle("export:job", (jobId) => exporter.job(jobId));
   handle("export:frame", (jobId, rgba) => exporter.frame(jobId, rgba));
   handle("export:audio", (jobId, pcm, sampleRate, channels) => exporter.audio(jobId, pcm, sampleRate, channels));
@@ -141,6 +168,10 @@ function registerIpc() {
   ipcMain.handle("export:choose-path", (event, options) => chooseExportPath(event, options || {}));
 
   registerAiIpc(ipcMain, ai);
+
+  const ctx = { ffmpegPath, ffprobePath, app, BrowserWindow };
+  home.register(ipcMain, ctx);
+  for (const name of ["text", "audio", "video-tools", "export", "library"]) require(`./features/${name}`).register(ipcMain, ctx);
 
   handle("app:paths", () => appPaths());
   handle("app:reveal", (p) => {
@@ -182,6 +213,9 @@ function buildMenu() {
         { type: "separator" },
         { label: "Save", accelerator: "CmdOrCtrl+S", click: send("save") },
         { type: "separator" },
+        { label: "Settings…", accelerator: "CmdOrCtrl+,", click: send("settings") },
+        { label: "Back to Home Page", accelerator: "CmdOrCtrl+Alt+Q", click: send("home") },
+        { type: "separator" },
         mac ? { role: "close" } : { role: "quit" },
       ],
     },
@@ -198,8 +232,20 @@ function buildMenu() {
         { role: "selectAll" },
       ],
     },
+    {
+      label: "Layout",
+      submenu: ["Default", "Media", "Attributes", "Vertical"].map((label) => ({ label, click: send(`layout-${label.toLowerCase()}`) })),
+    },
     { role: "viewMenu" },
     { role: "windowMenu" },
+    {
+      label: "Help",
+      role: "help",
+      submenu: [
+        { label: "Shortcuts", click: send("shortcuts") },
+        { label: "Openedit on GitHub", click: () => shell.openExternal("https://github.com/mzyazuan12/openedit") },
+      ],
+    },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
@@ -231,11 +277,8 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(() => {
     handleScheme(protocol);
     const userData = app.getPath("userData");
-    media = createMedia({ cacheDir: path.join(userData, "cache"), dialog, emit: broadcast });
-    projects = createProjects({
-      root: path.join(app.getPath("videos"), "Openedit", "Projects"),
-      trashItem: (p) => shell.trashItem(p),
-    });
+    media = createMedia({ cacheDir: home.cacheDir(app), dialog, emit: broadcast });
+    projects = createProjects({ root: home.projectsRoot(app), trashItem: (p) => shell.trashItem(p) });
     exporter = createExporter({ openWindow: openExportWindow, emit: broadcast, tmpRoot: app.getPath("temp") });
     ai = createAi({ userData, emit: broadcast });
     registerIpc();
@@ -257,6 +300,7 @@ if (!app.requestSingleInstanceLock()) {
 
   let quitting = false;
   app.on("before-quit", (event) => {
+    quitRequested = true;
     if (quitting || !exporter || !exporter.jobs.size) return;
     event.preventDefault();
     quitting = true;

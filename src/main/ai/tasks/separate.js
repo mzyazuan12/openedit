@@ -19,7 +19,14 @@ let cached = null; // { modelPath, promise }
 function session(modelPath) {
   if (!cached || cached.modelPath !== modelPath) {
     const ort = require("onnxruntime-node");
-    const promise = ort.InferenceSession.create(modelPath, { executionProviders: ["cpu"], graphOptimizationLevel: "all" });
+    const promise = ort.InferenceSession.create(modelPath, {
+      executionProviders: ["cpu"],
+      graphOptimizationLevel: "all",
+      // Both of these ask for one block of more than 2 GB, which Electron's
+      // allocator refuses by ending the process.
+      enableCpuMemArena: false,
+      enableMemPattern: false,
+    });
     promise.catch(() => (cached = null));
     cached = { modelPath, promise };
   }

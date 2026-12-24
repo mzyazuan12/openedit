@@ -1,0 +1,34 @@
+/* Shared menu, dialog and button styles (measured sizes; Openedit accent). */
+.hm-menu { position: fixed; z-index: 120; background: #303030; border-radius: 8px; padding: 6px 0; border: 0.5px solid #000; box-shadow: inset 0 0 0 0.5px rgba(255,255,255,0.12), 0 30px 50px rgba(0,0,0,0.5); -webkit-app-region: no-drag; }
+.hm-menu button { display: flex; align-items: center; gap: 6px; width: calc(100% - 12px); margin: 0 6px; height: 32px; padding: 0 8px; border-radius: 4px; color: #e0e0e0; font-size: 11px; font-weight: 600; text-align: left; white-space: nowrap; }
+.hm-menu button:hover:not(:disabled) { background: rgba(255,255,255,0.08); }
+.hm-menu button:active:not(:disabled) { background: #1b1b1c; }
+.hm-menu button:disabled { color: #525252; opacity: 1; }
+.hm-menu-check { width: 14px; display: inline-flex; }
+.hm-menu-label { flex: 1; }
+.hm-menu-key { color: #949494; font-weight: 400; margin-left: 16px; }
+.hm-menu-sep { height: 1px; margin: 2px 6px; background: rgba(255,255,255,0.08); }
+
+.hm-dim { position: fixed; inset: 0; z-index: 100; background: rgba(0,0,0,0.6); display: flex; align-items: center; justify-content: center; -webkit-app-region: no-drag; }
+.hm-dialog { background: #262626; border-radius: 10px; box-shadow: 0 30px 50px rgba(0,0,0,0.5); display: flex; flex-direction: column; max-width: calc(100vw - 32px); max-height: calc(100vh - 32px); overflow: hidden; }
+.hm-dialog-title { height: 36px; flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 8px; border-bottom: 1px solid rgba(255,255,255,0.08); font-size: 11px; font-weight: 600; color: #e0e0e0; }
+.hm-x { width: 20px; height: 20px; display: inline-flex; align-items: center; justify-content: center; border-radius: 4px; color: #949494; }
+.hm-x:hover { background: rgba(255,255,255,0.08); color: #e0e0e0; }
+
+.hm-btn { min-width: 72px; height: 22px; padding: 0 8px; border-radius: 4px; background: #4f4f4f; color: #fafafa; font-size: 11px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 4px; white-space: nowrap; }
+.hm-btn:hover:not(:disabled) { background: #636363; }
+.hm-btn:active:not(:disabled) { background: #202023; }
+.hm-btn.primary { background: var(--accent, #7c6cff); }
+.hm-btn.primary:hover:not(:disabled) { background: var(--accent-2, #9d91ff); }
+.hm-btn.primary:active:not(:disabled) { background: #3f3599; }
+.hm-btn:disabled { opacity: 0.3; }
+
+.hm-confirm { padding: 16px; min-height: 112px; display: flex; flex-direction: column; }
+.hm-confirm h2 { margin: 0; font-size: 16px; font-weight: 600; color: #fafafa; }
+.hm-confirm p { margin: 8px 0 0; font-size: 11px; line-height: 16px; color: #949494; }
+.hm-confirm-buttons { margin-top: auto; padding-top: 16px; display: flex; justify-content: flex-end; gap: 8px; }
+
+.hm-namedlg { padding: 16px 24px 24px; }
+.hm-namedlg textarea { width: 100%; resize: none; background: #1c1c1c; border: 0; border-radius: 4px; padding: 6px 8px; font-size: 11px; color: #e0e0e0; caret-color: var(--accent, #7c6cff); outline: none; user-select: text; }
+.hm-namedlg-buttons { margin-top: 16px; display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.hm-namedlg-buttons .hm-btn { height: 24px; }

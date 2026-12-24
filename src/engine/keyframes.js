@@ -128,3 +128,94 @@ export function removeKey(keyframes, path, t) {
 export function hasKeyAt(keyframes, path, t) {
   return Boolean(keyframes?.[path]?.some((key) => Math.abs(key.t - t) <= 1000));
 }
+
+// ---------------------------------------------------------------- editing
+
+// The keyframe menu: the four basic curves first, then the preset gallery.
+export const BASIC_EASES = [
+  { id: "easeIn", name: "Ease in", ease: "easeIn" },
+  { id: "easeOut", name: "Ease out", ease: "easeOut" },
+  { id: "easeInOut", name: "Easing", ease: "easeInOut" },
+  { id: "linear", name: "Linear", ease: "linear" },
+];
+
+export const EASE_PRESETS = [
+  { id: "sineIn", name: "Sine in", ease: [0.12, 0, 0.39, 0] },
+  { id: "sineOut", name: "Sine out", ease: [0.61, 1, 0.88, 1] },
+  { id: "sineInOut", name: "Sine in and out", ease: [0.37, 0, 0.63, 1] },
+  { id: "quadInOut", name: "Quad in and out", ease: [0.45, 0, 0.55, 1] },
+  { id: "expoIn", name: "Expo in", ease: [0.7, 0, 0.84, 0] },
+  { id: "expoOut", name: "Expo out", ease: [0.16, 1, 0.3, 1] },
+  { id: "backIn", name: "Back in", ease: [0.36, 0, 0.66, -0.56] },
+  { id: "backOut", name: "Back out", ease: [0.34, 1.56, 0.64, 1] },
+  { id: "elasticOut", name: "Elastic out", ease: "elasticOut" },
+  { id: "bounceOut", name: "Bounce out", ease: "bounceOut" },
+  { id: "hold", name: "Hold", ease: "hold" },
+];
+
+const PROPERTY_NAMES = {
+  "transform.x": "Position X",
+  "transform.y": "Position Y",
+  "transform.scale": "Scale",
+  "transform.scaleX": "Width scale",
+  "transform.scaleY": "Height scale",
+  "transform.rotation": "Rotate",
+  opacity: "Opacity",
+  volume: "Volume",
+  intensity: "Intensity",
+  "adjust.lightSensation": "Brilliance",
+};
+
+export function propertyName(path) {
+  if (PROPERTY_NAMES[path]) return PROPERTY_NAMES[path];
+  const last = path.split(".").pop().replace(/([A-Z])/g, " $1").toLowerCase();
+  return last.charAt(0).toUpperCase() + last.slice(1);
+}
+
+const TOL = 1000;
+
+// Every distinct keyframe time of a clip, sorted.
+export function keyTimes(keyframes) {
+  const times = [];
+  for (const list of Object.values(keyframes || {})) {
+    for (const key of list) if (!times.some((t) => Math.abs(t - key.t) <= TOL)) times.push(key.t);
+  }
+  return times.sort((a, b) => a - b);
+}
+
+function mapLists(keyframes, paths, fn) {
+  const map = { ...(keyframes || {}) };
+  for (const path of paths || Object.keys(map)) {
+    if (!map[path]) continue;
+    const list = fn(map[path]);
+    if (list.length) map[path] = list;
+    else delete map[path];
+  }
+  return map;
+}
+
+// Retimes the keys at `from` to `to` (all properties, or only `paths`). A key
+// already at the destination is replaced by the one being moved.
+export function moveKeys(keyframes, paths, from, to) {
+  return mapLists(keyframes, paths, (list) => {
+    const moving = list.find((key) => Math.abs(key.t - from) <= TOL);
+    if (!moving) return list;
+    return [...list.filter((key) => key !== moving && Math.abs(key.t - to) > TOL), { ...moving, t: Math.round(to) }].sort((a, b) => a.t - b.t);
+  });
+}
+
+export function setEaseAt(keyframes, paths, t, ease) {
+  return mapLists(keyframes, paths, (list) => list.map((key) => (Math.abs(key.t - t) <= TOL ? { ...key, ease } : key)));
+}
+
+export function removeKeysAt(keyframes, paths, t) {
+  return mapLists(keyframes, paths, (list) => list.filter((key) => Math.abs(key.t - t) > TOL));
+}
+
+export function shiftKeys(keyframes, delta) {
+  return mapLists(keyframes, null, (list) => list.map((key) => ({ ...key, t: Math.round(key.t + delta) })));
+}
+
+export function scaleKeys(keyframes, factor) {
+  return mapLists(keyframes, null, (list) => list.map((key) => ({ ...key, t: Math.round(key.t * factor) })));
+}

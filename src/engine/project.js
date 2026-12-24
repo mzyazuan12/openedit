@@ -42,6 +42,9 @@ export function uid(prefix = "id") {
   return `${prefix}_${Date.now().toString(36)}${counter.toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 }
 
+// The most video tracks (main plus picture-in-picture) a project can hold.
+export const MAX_VIDEO_TRACKS = 40;
+
 export function createProject({ name = "Untitled", ratio = "16:9", fps = 30 } = {}) {
   const [width, height] = RATIOS[ratio] || RATIOS["16:9"];
   const now = Date.now();
@@ -71,6 +74,13 @@ export function createTrack(kind, extra = {}) {
 //   image  { path, width, height }   (duration is chosen per segment)
 //   audio  { path, duration, sampleRate, channels }
 //   text / sticker / effect / filter / adjust / transition: generated, no path
+//   compound { duration, width, height, timeline: { tracks, markers, mainMagnet } }
+//
+// Optional segment fields set by timeline editing: groupId (group), linkId
+// (video/audio pair), color (label), disabled, audioDetached + detachedVolume.
+// Optional track field: height ("short" | "default" | "tall" or pixels).
+// Optional project fields: mainMagnet (false = free main track), linkKinds
+// (linkage settings), compoundStack (timelines left while editing a compound).
 export function createMaterial(kind, fields = {}) {
   return { id: uid("mat"), kind, name: fields.name || kind, ...fields };
 }
@@ -85,7 +95,7 @@ export const DEFAULT_ADJUST = Object.freeze({
 
 export function createSegment(material, fields = {}) {
   const kind = material.kind;
-  const visual = kind === "video" || kind === "image";
+  const visual = kind === "video" || kind === "image" || kind === "compound";
   const base = {
     id: uid("seg"),
     materialId: material.id,
@@ -129,7 +139,7 @@ export function createSegment(material, fields = {}) {
   if (kind === "adjust") base.adjust = { ...DEFAULT_ADJUST };
   if (kind === "filter") base.intensity = 100;
   if (kind === "effect") base.params = {};
-  if (kind === "audio" || kind === "video") {
+  if (kind === "audio" || kind === "video" || kind === "compound") {
     Object.assign(base, { voiceEffect: null, denoise: false, normalize: false, pitch: 0, keepPitch: true, beats: [] });
   }
   return { ...base, ...fields };
@@ -198,12 +208,16 @@ export function normalizeProject(input) {
     if (video) video.main = true;
     else project.tracks.push(createTrack("video", { main: true }));
   }
-  for (const track of project.tracks) {
-    track.segments ||= [];
-    track.segments.sort((a, b) => a.start - b.start);
-    for (let i = 0; i < track.segments.length; i += 1) {
-      const material = project.materials[track.segments[i].materialId] || { kind: track.kind === "video" ? "video" : track.kind };
-      track.segments[i] = { ...createSegment(material, { id: track.segments[i].id }), ...track.segments[i] };
+  const timelines = [project.tracks];
+  for (const material of Object.values(project.materials)) if (material.kind === "compound") timelines.push(material.timeline?.tracks || []);
+  for (const tracks of timelines) {
+    for (const track of tracks) {
+      track.segments ||= [];
+      track.segments.sort((a, b) => a.start - b.start);
+      for (let i = 0; i < track.segments.length; i += 1) {
+        const material = project.materials[track.segments[i].materialId] || { kind: track.kind === "video" ? "video" : track.kind };
+        track.segments[i] = { ...createSegment(material, { id: track.segments[i].id }), ...track.segments[i] };
+      }
     }
   }
   return project;

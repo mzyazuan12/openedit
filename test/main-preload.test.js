@@ -31,7 +31,7 @@ test("exposes window.openedit with the contract surface", () => {
   const { exposed } = loadPreload();
   assert.equal(exposed.name, "openedit");
   const api = exposed.api;
-  assert.deepEqual(Object.keys(api.media).sort(), ["fileUrl", "import", "onProgress", "probe", "proxy", "thumbnails", "waveform"]);
+  assert.deepEqual(Object.keys(api.media).sort(), ["fileUrl", "import", "onProgress", "pathOf", "probe", "proxy", "thumbnails", "waveform"]);
   assert.deepEqual(Object.keys(api.project).sort(), ["delete", "duplicate", "list", "load", "rename", "save"]);
   assert.deepEqual(Object.keys(api.export).sort(), ["audio", "cancel", "choosePath", "fail", "finish", "frame", "job", "onProgress", "start"]);
   assert.deepEqual(Object.keys(api.ai).sort(), ["beats", "captions", "onProgress", "processAudio", "reframe", "removeBackground", "saveRecording", "tts", "voices"]);

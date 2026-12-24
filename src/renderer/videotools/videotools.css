@@ -1,0 +1,27 @@
+/* Video tool groups and the tracking box. Prefix vt-. */
+.vt-groups { display: flex; flex-direction: column; }
+.vt-note { font-size: 11px; color: #808080; line-height: 15px; }
+.vt-row { display: flex; align-items: center; gap: 8px; min-height: 22px; }
+.vt-row > .vt-label { width: 100px; flex: none; }
+.vt-row > .vt-grow { flex: 1; min-width: 0; }
+.vt-progress { display: flex; align-items: center; gap: 8px; font-size: 11px; color: #808080; }
+.vt-bar { flex: 1; height: 2px; border-radius: 1px; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
+.vt-bar i { display: block; height: 100%; background: var(--accent); }
+
+.vt-tiles { display: flex; gap: 16px; }
+.vt-tile { width: 62px; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 11px; color: #808080; }
+.vt-tile span:first-child { width: 62px; height: 62px; border-radius: 8px; background: #3b3b3b; border: 1.5px solid transparent; display: flex; align-items: center; justify-content: center; color: #d4d4d4; }
+.vt-tile.on span:first-child { border-color: var(--accent); }
+
+.vt-duration { height: 24px; border-radius: 4px; background: rgba(255, 255, 255, 0.04); display: flex; align-items: center; justify-content: space-between; padding: 0 12px; font-size: 12px; color: #fafafa; font-variant-numeric: tabular-nums; }
+.vt-duration em { font-style: normal; color: #808080; }
+.vt-foot { display: flex; justify-content: flex-end; margin-top: 8px; }
+
+.vt-overlay { position: absolute; overflow: hidden; pointer-events: none; z-index: 5; }
+.vt-box { position: absolute; border: 1.5px solid var(--accent); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6); cursor: move; pointer-events: auto; touch-action: none; }
+.vt-box i { position: absolute; width: 10px; height: 10px; border-radius: 50%; background: #fff; border: 1px solid var(--accent); }
+.vt-box i.nw { left: -5px; top: -5px; cursor: nwse-resize; }
+.vt-box i.ne { right: -5px; top: -5px; cursor: nesw-resize; }
+.vt-box i.sw { left: -5px; bottom: -5px; cursor: nesw-resize; }
+.vt-box i.se { right: -5px; bottom: -5px; cursor: nwse-resize; }
+.vt-box b { position: absolute; left: 50%; top: 50%; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; background: linear-gradient(var(--accent), var(--accent)) center / 1px 100% no-repeat, linear-gradient(var(--accent), var(--accent)) center / 100% 1px no-repeat; }

@@ -7,9 +7,12 @@ import * as ops from "../engine/ops.js";
 import { History } from "../engine/history.js";
 import { applyLinkage } from "../engine/linkage.js";
 import { bridge } from "./bridge.js";
+import { getSettings } from "./settings/settingsStore.js";
+import { autosaveDelayMs, imageDurationUs } from "./settings/defaults.js";
 
 let history = new History(createProject());
 let saveTimer = null;
+const IDENTITY = { x: 0, y: 0, scale: 1, scaleX: 1, scaleY: 1, rotation: 0, flipH: false, flipV: false };
 
 export const useEditor = create((set, get) => ({
   screen: "home",          // home | editor
@@ -23,6 +26,7 @@ export const useEditor = create((set, get) => ({
   leftTab: "media",        // material panel tab
   leftSub: null,           // sub-category inside the tab
   inspectorTab: null,      // tab inside the right panel
+  inspectorSub: null,      // sub-tab of its Video tab
   snapping: true,
   linkage: true,           // move attached text/stickers with the main clip
   previewAxis: false,      // the skimming preview line
@@ -34,11 +38,13 @@ export const useEditor = create((set, get) => ({
   saving: false,
   mediaInfo: {},           // materialId → { thumbnails, waveform }
   exportOpen: false,
+  recorder: false,         // the floating voiceover window
   dialogs: {},
 
   // ---------------------------------------------------------------- projects
   newProject(options = {}) {
-    const project = createProject({ name: options.name || defaultName(), ratio: options.ratio || "16:9", fps: options.fps || 30 });
+    if (get().screen === "editor") get().saveNow(); // keep the last edits of the open one
+    const project = createProject({ name: options.name || defaultName(), ratio: options.ratio || "16:9", fps: options.fps || getSettings().defaultFps });
     history = new History(project);
     set({ screen: "editor", project, selection: [], time: 0, canUndo: false, canRedo: false });
     get().saveSoon(0);
@@ -57,12 +63,19 @@ export const useEditor = create((set, get) => ({
     set({ screen: "home", selection: [] });
   },
 
-  saveSoon(delay = 800) {
+  // Saves after the auto save interval. Edits made while a save is already
+  // waiting join it, so steady work is still saved on time.
+  saveSoon(delay = null) {
+    if (delay === null && saveTimer) return;
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => get().saveNow(), delay);
+    saveTimer = setTimeout(() => get().saveNow(), delay ?? autosaveDelayMs(getSettings()));
   },
 
+  savePending: () => saveTimer !== null,
+
   async saveNow() {
+    clearTimeout(saveTimer);
+    saveTimer = null;
     const { project } = get();
     set({ saving: true });
     try {
@@ -152,17 +165,18 @@ export const useEditor = create((set, get) => ({
     const material = project.materials[materialId];
     if (!material) return null;
     const at = options.at ?? (material.kind === "video" || material.kind === "image" ? null : time);
-    const result = ops.addClip(project, materialId, { ...options, at });
+    const still = material.kind === "image" && !options.duration ? { duration: imageDurationUs(getSettings(), project.fps) } : {};
+    const result = ops.addClip(project, materialId, { ...still, ...options, at });
     get().commit(result.project, { label: "Add clip", select: [result.segmentId] });
     return result.segmentId;
   },
 
   // Adds a generated material (text, sticker, effect, filter, adjust, audio
   // from TTS) and places it at the playhead.
-  addGenerated(kind, fields, { duration = 3 * US, at = null, overlay = false } = {}) {
+  addGenerated(kind, fields, { duration = 3 * US, at = null, overlay = false, transform = null } = {}) {
     const material = createMaterial(kind, fields);
     const project = ops.addMaterial(get().project, material);
-    const result = ops.addClip(project, material.id, { at: at ?? get().time, duration, overlay });
+    const result = ops.addClip(project, material.id, { at: at ?? get().time, duration, overlay, fields: transform ? { transform: { ...IDENTITY, ...transform } } : {} });
     get().commit(result.project, { label: `Add ${kind}`, select: [result.segmentId] });
     return result.segmentId;
   },

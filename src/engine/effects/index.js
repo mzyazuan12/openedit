@@ -20,7 +20,8 @@
 //   defaultParams(effect)              { [key]: default UI value }
 //   uniformValues(effect, params)      { u_<key>: number | [r, g, b] } in shader units
 //   parseColor(value)                  "#rrggbb" | "#rgb" | [r, g, b] (0..1) -> [r, g, b]
-//   parseCubeLut, lutToStrip           re-exported from ./filter/lut.js
+//   parseLut (.cube / .3dl), parseCubeLut, parse3dlLut, lutToStrip
+//                                      re-exported from ./filter/lut.js
 
 import { GLSL_COMMON, GLSL_SOURCE, GLSL_TRANSITION, GLSL_MASK } from "./glsl-lib.js";
 import adjustAll from "./adjust/_all.js";
@@ -31,8 +32,11 @@ import maskAll from "./mask/_all.js";
 import blendAll from "./blend/_all.js";
 import keyAll from "./key/_all.js";
 import animationAll from "./animation/_all.js";
+import colorAll from "./color/_all.js";
+import retouchAll from "./retouch/_all.js";
+import motionAll from "./motion/_all.js";
 
-export { parseCubeLut, lutToStrip, identityLut } from "./filter/lut.js";
+export { parseCubeLut, parse3dlLut, parseLut, lutToStrip, identityLut } from "./filter/lut.js";
 
 const SRC_INPUTS = [{ name: "u_src", type: "sampler2D" }];
 
@@ -41,6 +45,10 @@ export const CATEGORIES = {
   filter: { label: "Filters", body: "vec4 apply(vec2 uv)", inputs: SRC_INPUTS },
   video: { label: "Effects", body: "vec4 apply(vec2 uv)", inputs: SRC_INPUTS },
   key: { label: "Keying", body: "vec4 apply(vec2 uv)", inputs: SRC_INPUTS },
+  // Internal passes of the colour, retouch and motion-blur tools.
+  color: { label: "Color", body: "vec4 apply(vec2 uv)", inputs: SRC_INPUTS },
+  retouch: { label: "Retouch", body: "vec4 apply(vec2 uv)", inputs: SRC_INPUTS },
+  motion: { label: "Motion blur", body: "vec4 apply(vec2 uv)", inputs: SRC_INPUTS },
   body: { label: "Body effects", body: "vec4 apply(vec2 uv)", inputs: SRC_INPUTS },
   transition: {
     label: "Transitions",
@@ -88,6 +96,9 @@ const REGISTRY = {
   mask: maskAll,
   blend: blendAll,
   key: keyAll,
+  color: colorAll,
+  retouch: retouchAll,
+  motion: motionAll,
   body: [],
   animation: animationAll,
 };

@@ -81,8 +81,6 @@ test("denoise strength levels and loudness presets", () => {
   assert.equal(ff.denoiseAmount("high"), 0.9);
   assert.equal(ff.denoiseAmount(0.2), 0.2);
   assert.equal(ff.denoiseAmount(7), 1);
-  assert.equal(ff.denoiseFilter("medium", -40.7), "highpass=f=60,afftdn=nr=27.2:nf=-34:tn=1");
-  assert.equal(ff.denoiseFilter("low"), "highpass=f=60,afftdn=nr=19.2:nf=-50:tn=1");
   assert.equal(ff.loudnessTarget(), -23);
   assert.equal(ff.loudnessTarget("youtube"), -14);
   assert.equal(ff.loudnessTarget("TikTok"), -12);
@@ -270,7 +268,7 @@ test("worker lane runs jobs in order, relays progress, survives errors", async (
   const file = path.join(dir, "w.js");
   fs.writeFileSync(
     file,
-    `const { parentPort } = require("node:worker_threads");
+    `const parentPort = { on: (e, f) => process.on(e, f), postMessage: (m) => process.send(m) };
      parentPort.on("message", ({ id, type, payload }) => {
        if (type === "fail") return parentPort.postMessage({ id, error: { message: "nope" } });
        if (type === "crash") process.exit(3);
@@ -291,4 +289,46 @@ test("worker lane runs jobs in order, relays progress, survives errors", async (
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("noise reduction lowers steady noise, keeps the sound and its timing", () => {
+  const { denoise } = require("../src/main/ai/spectral");
+  const rate = 48000;
+  const total = rate * 2;
+  let seed = 1;
+  const noise = () => ((seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5) * 0.06;
+  const x = new Float32Array(total * 2);
+  const tone = (i) => (i % rate > rate / 2 ? 0.4 * Math.sin((2 * Math.PI * 440 * i) / rate) : 0);
+  for (let i = 0; i < total; i += 1) {
+    x[2 * i] = tone(i) + noise();
+    x[2 * i + 1] = noise();
+  }
+  const y = denoise(x, 2, 0.6);
+  assert.equal(y.length, x.length);
+  const level = (a, channel, from, to) => {
+    let sum = 0;
+    for (let i = from; i < to; i += 1) sum += a[2 * i + channel] ** 2;
+    return 10 * Math.log10(sum / (to - from));
+  };
+  assert.ok(level(y, 0, 60000, 68000) < level(x, 0, 60000, 68000) - 12, "noise between the tones drops");
+  assert.ok(Math.abs(level(y, 0, 80000, 94000) - level(x, 0, 80000, 94000)) < 0.5, "the tone keeps its level");
+  let error = 0;
+  for (let i = 80000; i < 94000; i += 1) error += (y[2 * i] - tone(i)) ** 2;
+  assert.ok(10 * Math.log10(error / 14000) < -35, "sample aligned with the source");
+  assert.deepEqual([...denoise(new Float32Array(9000), 1, 0.6)].filter(Boolean), []);
+});
+
+test("words stamped with one time after a pause share the time around them", () => {
+  const { cleanWords } = require("../src/main/ai/cues");
+  const words = cleanWords([
+    { start: 0, end: 500_000, text: "easy." },
+    { start: 4_000_000, end: 4_000_000, text: "Um," },
+    { start: 4_000_000, end: 4_080_000, text: "then" },
+    { start: 4_080_000, end: 4_270_000, text: "we" },
+  ]);
+  assert.ok(words.every((w) => w.end - w.start >= 80_000), JSON.stringify(words));
+  assert.ok(words.every((w, i) => !i || w.start >= words[i - 1].end));
+  assert.equal(words[0].end, 500_000);
+  assert.equal(words[3].start, 4_080_000);
+  assert.ok(words[1].start > 3_600_000, "only a little of the pause is used");
 });

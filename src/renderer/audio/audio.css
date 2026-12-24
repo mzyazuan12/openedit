@@ -1,0 +1,55 @@
+/* Voice changer grid, detached state, music list, recorder, meter. Prefix au-. */
+.au-voices { display: flex; flex-direction: column; gap: 12px; }
+.au-search { height: 24px; border-radius: 4px; background: #121212; border: 1px solid transparent; color: #fafafa; padding: 0 8px; font-size: 12px; outline: none; }
+.au-search:focus { border-color: var(--accent); }
+.au-search::placeholder { color: #6c6c6c; }
+.au-rule { height: 2px; background: rgba(255, 255, 255, 0.08); flex: none; }
+.au-grid { display: grid; grid-template-columns: repeat(auto-fill, 62px); gap: 16px; }
+.au-tile { width: 62px; display: flex; flex-direction: column; gap: 4px; align-items: center; }
+.au-tile-art { width: 62px; height: 62px; border-radius: 8px; background: #3b3b3b; display: flex; align-items: center; justify-content: center; color: #d4d4d4; border: 1.5px solid transparent; }
+.au-tile.on .au-tile-art { border-color: var(--accent); color: var(--accent-2); }
+.au-tile-name { font-size: 11px; color: #808080; max-width: 62px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.au-bottombar { position: sticky; bottom: -12px; margin: 16px -12px -12px; height: 36px; flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 8px; background: #303030; border-radius: 0 0 8px 8px; }
+
+.au-detached { width: 300px; max-width: 100%; margin: 48px auto; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; }
+.au-detached strong { font-weight: 600; color: #fafafa; }
+
+.au-list { display: flex; flex-direction: column; gap: 12px; }
+.au-track-row { height: 48px; border-radius: 8px; background: #3b3b3b; box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.08); display: flex; align-items: center; gap: 4px; padding: 0 8px; cursor: pointer; min-width: 188px; }
+.au-track-row.on { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.au-cover { width: 32px; height: 32px; border-radius: 4px; flex: none; position: relative; display: flex; align-items: center; justify-content: center; color: #fff; }
+.au-cover span { width: 20px; height: 20px; border-radius: 50%; background: rgba(41, 41, 45, 0.5); display: flex; align-items: center; justify-content: center; }
+.au-track-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.au-track-text b { font-size: 11px; font-weight: 600; color: #e0e0e0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.au-track-text small { font-size: 10px; color: #949494; }
+.au-add { width: 18px; height: 18px; border-radius: 50%; background: var(--accent); color: #fff; display: flex; align-items: center; justify-content: center; flex: none; font-size: 14px; line-height: 1; }
+.au-add:disabled { opacity: 0.4; }
+
+.au-recorder { position: fixed; z-index: 900; width: 290px; border-radius: 8px; background: #303030; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 30px 50px rgba(0, 0, 0, 0.5); color: rgba(255, 255, 255, 0.85); font-size: 12px; }
+.au-recorder-title { height: 36px; display: flex; align-items: center; justify-content: space-between; padding: 0 8px; border-bottom: 1px solid rgba(255, 255, 255, 0.08); font-size: 11px; font-weight: 600; cursor: move; }
+.au-recorder-body { padding: 16px; display: flex; flex-direction: column; gap: 16px; }
+.au-card { width: 258px; border-radius: 8px; background: rgba(255, 255, 255, 0.04); padding: 24px 12px 12px; display: flex; flex-direction: column; }
+.au-card-top { display: flex; gap: 8px; align-items: center; height: 48px; }
+.au-rec { width: 48px; height: 48px; border-radius: 50%; border: 2px solid #808080; display: flex; align-items: center; justify-content: center; flex: none; transition: transform 0.08s; }
+.au-rec:active { transform: scale(0.85); }
+.au-rec::after { content: ""; width: 36px; height: 36px; border-radius: 50%; background: #e5484d; }
+.au-rec.live { border-color: transparent; }
+.au-rec.live::after { width: 24px; height: 24px; border-radius: 4px; }
+.au-timer { font-size: 16px; font-weight: 600; color: #fafafa; font-variant-numeric: tabular-nums; }
+.au-status { font-size: 12px; font-weight: 600; color: #949494; }
+.au-vu { width: 234px; height: 24px; margin-top: 16px; display: flex; gap: 1px; }
+.au-vu i { width: 4px; height: 24px; border-radius: 1px; background: rgba(255, 255, 255, 0.12); }
+.au-vu i.on { background: var(--accent); }
+.au-divider { width: 234px; height: 1px; background: rgba(255, 255, 255, 0.08); margin: 16px 0 8px; }
+.au-recorder .au-combo { width: 234px; }
+.au-recorder .au-option-hint { font-size: 10px; color: #949494; margin-left: 16px; }
+.au-devstatus { font-size: 10px; color: #949494; margin-top: 4px; }
+.au-permission { padding: 16px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.au-permission strong { font-size: 16px; font-weight: 600; }
+.au-permission button { align-self: flex-end; }
+
+.au-meter { display: block; }
+.au-beats { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; }
+.au-toolbtn { height: 24px; padding: 0 6px; border-radius: 4px; display: inline-flex; align-items: center; gap: 4px; color: #e0e0e0; font-size: 11px; white-space: nowrap; }
+.au-toolbtn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.12); }
+.au-toolbtn:disabled { opacity: 0.3; }

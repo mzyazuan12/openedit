@@ -131,7 +131,34 @@ function cleanWords(words) {
     if (w.end < w.start) w.end = w.start;
     if (i > 0 && out[i - 1].end > w.start) out[i - 1].end = Math.max(out[i - 1].start, w.start);
   }
-  return out;
+  return spreadCollapsed(out);
+}
+
+const COLLAPSED = 20_000; // shorter than any spoken word
+const SPOKEN = 160_000; // a quick word
+
+// After a pause the recogniser often stamps the first words with one and the
+// same time. They share the time up to the end of the next properly timed word
+// and, when that is too little, part of the pause before them.
+function spreadCollapsed(words) {
+  for (let i = 0; i < words.length; i += 1) {
+    if (words[i].end - words[i].start >= COLLAPSED) continue;
+    let last = i;
+    while (last + 1 < words.length && words[last].end - words[last].start < COLLAPSED && words[last + 1].start - words[last].end < COLLAPSED) last += 1;
+    const run = words.slice(i, last + 1);
+    const end = words[last].end;
+    const free = i > 0 ? words[i - 1].end : 0;
+    const start = Math.max(Math.min(free, words[i].start), Math.min(words[i].start, end - SPOKEN * run.length));
+    const letters = run.reduce((n, w) => n + textLength(w.text), 0) || 1;
+    let at = start;
+    for (const w of run) {
+      w.start = Math.round(at);
+      at += ((end - start) * textLength(w.text)) / letters;
+      w.end = Math.round(at);
+    }
+    i = last;
+  }
+  return words;
 }
 
 // Best place to break `cur` (index of the first word of the second part),

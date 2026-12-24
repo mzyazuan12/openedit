@@ -20,7 +20,7 @@ export default {
   group: "Custom",
   params: [
     { key: "intensity", label: "Intensity", type: "range", min: 0, max: 100, step: 1, default: 100, scale: 0.01 },
-    { key: "lutFile", label: "LUT file (.cube)", type: "file", accept: [".cube"], default: "" },
+    { key: "lutFile", label: "LUT file (.cube, .3dl)", type: "file", accept: [".cube", ".3dl"], default: "" },
   ],
   uniforms: [
     { name: "u_lut", type: "sampler2D" },
@@ -147,6 +147,58 @@ export function parseCubeLut(text) {
     lut = { size: n, data, title };
   }
   return lut;
+}
+
+// Parse an Autodesk/Lustre style .3dl file: an optional shaper line of input
+// grid points, then size^3 integer triples with BLUE varying fastest. Output
+// values are normalised by the file's bit depth (from a "Mesh" line when
+// present, else from the largest value). Returns the same shape as
+// parseCubeLut (red fastest).
+export function parse3dlLut(text) {
+  if (typeof text !== "string") throw new TypeError("parse3dlLut expects the file text");
+  const lines = text.split(/\r\n|\r|\n/);
+  const values = [];
+  let shaper = null;
+  let outBits = 0;
+  for (let ln = 0; ln < lines.length; ln += 1) {
+    const line = lines[ln].replace(/#.*/, "").trim();
+    if (!line) continue;
+    const parts = line.split(/\s+/);
+    if (/^mesh$/i.test(parts[0])) {
+      outBits = Number(parts[2]) || 0;
+      continue;
+    }
+    if (!/^[-+.\d]/.test(parts[0])) continue; // "3DMESH", "gamma", "LUT8" and other keywords
+    const numbers = parts.map(Number);
+    if (numbers.some((n) => !Number.isFinite(n))) throw new Error(`.3dl line ${ln + 1}: bad number`);
+    if (numbers.length !== 3 && !shaper && !values.length) shaper = numbers;
+    else if (numbers.length === 3) values.push(...numbers);
+    else throw new Error(`.3dl line ${ln + 1}: expected 3 numbers`);
+  }
+  // A three-point shaper line looks like an entry: drop it when the count says so.
+  const isCube = (n) => Math.round(Math.cbrt(n)) ** 3 === n;
+  if (!shaper && !isCube(values.length / 3) && isCube(values.length / 3 - 1) && values[0] === 0 && values[1] > 0 && values[2] > values[1]) values.splice(0, 3);
+  const size = Math.round(Math.cbrt(values.length / 3));
+  if (size < 2 || size * size * size * 3 !== values.length) throw new Error(`.3dl: ${values.length / 3} entries is not a cube`);
+  let max = 0;
+  for (const v of values) if (v > max) max = v;
+  let scale = outBits ? 2 ** outBits - 1 : 0;
+  if (!scale) scale = max <= 1 ? 1 : [255, 1023, 4095, 16383, 65535].find((m) => max <= m * 1.002) || max;
+  const data = new Float32Array(values.length);
+  for (let r = 0; r < size; r += 1)
+    for (let g = 0; g < size; g += 1)
+      for (let b = 0; b < size; b += 1) {
+        const src = ((r * size + g) * size + b) * 3;
+        const dst = ((b * size + g) * size + r) * 3;
+        for (let c = 0; c < 3; c += 1) data[dst + c] = values[src + c] / scale;
+      }
+  return { size, data, title: "" };
+}
+
+// .cube or .3dl, decided by the content.
+export function parseLut(text) {
+  if (/^\s*(LUT_3D_SIZE|LUT_1D_SIZE)\b/m.test(String(text))) return parseCubeLut(text);
+  return parse3dlLut(text);
 }
 
 // Trilinear lookup of a parsed LUT at input (r, g, b) in 0..1.

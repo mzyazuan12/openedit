@@ -15,7 +15,7 @@
 //   - masks: inside / outside sample points, invert flips them
 //   - chroma key removes the green patch and keeps the rest
 //   - no video effect or transition renders blank at mid progress
-// Prints a JSON summary, writes contact sheets to ../Openedit-research/, and
+// Prints a JSON summary, writes contact sheets to the temp folder, and
 // exits non-zero on any failure.
 
 const { app, BrowserWindow } = require("electron");
@@ -23,7 +23,7 @@ const path = require("node:path");
 const fs = require("node:fs");
 const { pathToFileURL } = require("node:url");
 
-const OUT_DIR = path.resolve(__dirname, "../../Openedit-research");
+const OUT_DIR = require("node:os").tmpdir();
 const SHEET = path.join(OUT_DIR, "effects-sheet.png");
 const FILTER_SHEET = path.join(OUT_DIR, "filters-sheet.png");
 
@@ -114,6 +114,10 @@ async function buildJobs() {
     heart: [[[0.5, 0.5], [0.42, 0.62]], [[0.5, 0.9], [0.1, 0.1]]],
     star: [[[0.5, 0.5], [0.5, 0.7]], [[0.6, 0.72], [0.1, 0.1]]],
     filmstrip: [[[0.5, 0.31], [0.5, 0.69]], [[0.5, 0.5], [0.5, 0.95]]],
+    // Canvas-drawn masks sample a test matte that keeps the central box.
+    text: [[[0.5, 0.5], [0.6, 0.4]], [[0.05, 0.05], [0.95, 0.9]]],
+    brush: [[[0.5, 0.5], [0.6, 0.4]], [[0.05, 0.05], [0.95, 0.9]]],
+    pen: [[[0.5, 0.5], [0.6, 0.4]], [[0.05, 0.05], [0.95, 0.9]]],
   };
   for (const e of reg.listEffects("mask")) {
     const k = add(`mask/${e.id}`, e);
@@ -258,6 +262,7 @@ function rendererMain(job) {
   const texSA = texFrom(sheetA);
   const texSB = texFrom(sheetB);
   const texSK = texFrom(sheetKey);
+  const texMatte = texFrom(makeImage(W, H, (u, v) => (u > 0.3 && u < 0.7 && v > 0.3 && v < 0.7 ? [1, 1, 1] : [0, 0, 0])));
   const lutTex = {};
   for (const [name, l] of Object.entries(job.luts)) lutTex[name] = texFrom({ w: l.width, h: l.height, px: new Uint8Array(Object.values(l.rgba)) });
 
@@ -343,7 +348,7 @@ void main() { v_uv = a_pos * 0.5 + 0.5; gl_Position = vec4(a_pos, 0.0, 1.0); }`;
     gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, out);
     return out;
   }
-  const testTextures = (lut) => ({ u_src: texA, u_from: texA, u_to: texB, u_base: texA, u_top: texB, u_lut: lutTex[lut] || lutTex.identity });
+  const testTextures = (lut) => ({ u_src: texA, u_from: texA, u_to: texB, u_base: texA, u_top: texB, u_lut: lutTex[lut] || lutTex.identity, u_matte: texMatte });
 
   function maxDiff(a, b, rgbOnly) {
     let m = 0;
@@ -456,7 +461,7 @@ void main() { v_uv = a_pos * 0.5 + 0.5; gl_Position = vec4(a_pos, 0.0, 1.0); }`;
     ctx.fillRect(0, 0, c2.width, c2.height);
     const blank = [];
     tiles.forEach((tile, i) => {
-      const textures = { u_src: tile.checker ? texSK : texSA, u_from: texSA, u_to: texSB, u_base: texSA, u_top: texSB, u_lut: lutTex.identity };
+      const textures = { u_src: tile.checker ? texSK : texSA, u_from: texSA, u_to: texSB, u_base: texSA, u_top: texSB, u_lut: lutTex.identity, u_matte: texMatte };
       const px = render(tile.shader, tile.uniforms, TW, TH, textures);
       const x0 = (i % cols) * TW;
       const y0 = Math.floor(i / cols) * (TH + LBL);

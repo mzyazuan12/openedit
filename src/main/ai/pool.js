@@ -1,11 +1,12 @@
 "use strict";
-// Persistent worker threads for model inference. Each named lane (speech,
-// vision, audio) is one worker that keeps its models loaded between jobs and
-// runs one job at a time; lanes run in parallel. An idle lane is terminated
-// to give its memory back and restarted on the next job.
+// Persistent worker processes for model inference. Each named lane (speech,
+// vision, audio) is one process that keeps its models loaded between jobs and
+// runs one job at a time; lanes run in parallel. An idle lane is stopped to
+// give its memory back and restarted on the next job. They are processes, not
+// threads, so a model that runs out of memory cannot take the editor with it.
 
 const path = require("node:path");
-const { Worker } = require("node:worker_threads");
+const { fork } = require("node:child_process");
 
 const WORKER_FILE = path.join(__dirname, "worker.js");
 
@@ -37,7 +38,13 @@ function createLane(name, { workerData, idleMs = 180_000, file = WORKER_FILE } =
   }
 
   function spawn() {
-    const w = new Worker(file, { workerData: { ...workerData, lane: name } });
+    const w = fork(file, [JSON.stringify({ ...workerData, lane: name })], {
+      // Electron's own binary then behaves as plain Node.
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
+      execArgv: [],
+      serialization: "advanced",
+      stdio: ["ignore", "ignore", "inherit", "ipc"],
+    });
     w.on("message", (msg) => {
       if (!current || msg.id !== current.id) return;
       if (msg.progress) {
@@ -60,28 +67,36 @@ function createLane(name, { workerData, idleMs = 180_000, file = WORKER_FILE } =
       failCurrent(e);
       pump();
     });
-    w.on("exit", (code) => {
-      if (worker === w) worker = null;
-      if (current) failCurrent(new Error(`The ${name} worker stopped unexpectedly (code ${code})`));
+    w.on("exit", (code, signal) => {
+      // A replacement may already be running the current job.
+      if (worker && worker !== w) return;
+      worker = null;
+      if (current) failCurrent(new Error(`The ${name} model stopped unexpectedly (${signal || `code ${code}`}). It may need more free memory.`));
       pump();
     });
     return w;
+  }
+
+  function hold(w, on) {
+    const call = on ? "ref" : "unref";
+    w[call]();
+    w.channel?.[call]();
   }
 
   // A busy worker keeps the process alive; an idle one does not.
   function pump() {
     if (current || !queue.length) {
       if (!current && !queue.length) {
-        if (worker) worker.unref();
+        if (worker) hold(worker, false);
         armIdleTimer();
       }
       return;
     }
     stopIdleTimer();
     if (!worker) worker = spawn();
-    worker.ref();
+    hold(worker, true);
     current = queue.shift();
-    worker.postMessage({ id: current.id, type: current.type, payload: current.payload });
+    worker.send({ id: current.id, type: current.type, payload: current.payload });
   }
 
   function run(type, payload, onProgress) {
@@ -95,7 +110,12 @@ function createLane(name, { workerData, idleMs = 180_000, file = WORKER_FILE } =
     stopIdleTimer();
     const w = worker;
     worker = null;
-    if (w) await w.terminate().catch(() => {});
+    if (!w || w.exitCode !== null || w.signalCode !== null) return;
+    w.ref();
+    const gone = new Promise((resolve) => w.once("exit", resolve));
+    w.kill("SIGKILL");
+    failCurrent(new Error(`The ${name} model was stopped`));
+    await gone;
   }
 
   return {

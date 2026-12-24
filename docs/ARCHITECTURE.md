@@ -16,8 +16,17 @@ src/
     playback.js      clock, play/pause/seek, Web Audio mix
     text.js          text and caption rendering to a canvas texture
     effects/         effect library: adjust, filters, video effects, transitions, masks, blends, animations
+    library/         generated stickers, stills and backgrounds
+    templates/       saving a project as a template and filling it again
+    audio/           voice effects, fades, loudness
+    captions/        caption styles, layout and filler-word detection
   main/              Electron main process (CommonJS)
+    ai/              AI jobs. Models run in child processes (pool.js, worker.js),
+                     so a model that fails cannot close the editor
+    features/        project home, export, video tools, library files
   renderer/          React UI
+    Editor.jsx       the window: top bar, panel layouts, shortcuts
+    material/ library/ text/ color/ audio/ videotools/ inspector/ timeline/ player/
 ```
 
 ## Time

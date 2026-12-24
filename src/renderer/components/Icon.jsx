@@ -58,11 +58,17 @@ const PATHS = {
   speed: "M12 13l4-4 M4 17a8 8 0 1 1 16 0",
   check: "M5 12l5 5 9-10",
   chevronDown: "M6 9l6 6 6-6",
+  chevronLeft: "M15 6l-6 6 6 6",
   chevronRight: "M9 6l6 6-6 6",
   duplicate: "M8 8h12v12H8z M4 16V4h12",
   shapes: "M4 14h7v7H4z M17.5 3l4 7h-8z M17.5 14a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z",
   voice: "M4 12h2 M8 8v8 M12 5v14 M16 8v8 M20 11v2",
   cloud: "M7 18a5 5 0 0 1-.5-10A6 6 0 0 1 18 9a4.5 4.5 0 0 1-1 9z",
+  grid: "M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z",
+  list: "M4 6h16 M4 12h16 M4 18h16",
+  sort: "M8 5v14 M5 16l3 3 3-3 M16 19V5 M13 8l3-3 3 3",
+  funnel: "M4 5h16l-6 7v7l-4-2v-5z",
+  star: "M12 3l2.7 5.8 6.3.8-4.6 4.3 1.2 6.2L12 17l-5.6 3.1 1.2-6.2L3 9.600l6.300-.8z",
   record: "M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10z",
 };
 
