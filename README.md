@@ -1,8 +1,23 @@
+<div align="center">
+
+<img src="docs/logo.svg" width="200" alt="Openedit logo: a ring with a playhead through it">
+
 # Openedit
 
-A free, open-source video editor for the desktop. Multi-track timeline, titles, effects, captions and AI tools that run on your own computer. No account, no watermark, no upload.
+**A free, open-source video editor for the desktop.**
 
-![Openedit editing a three-clip project](docs/images/editor.png)
+Cut on a multi-track timeline, then add titles, effects, captions and sound.<br>
+The AI tools run on your own computer. No account, no watermark, no upload.
+
+<a href="https://github.com/mzyazuan12/openedit/actions/workflows/test.yml"><img src="https://img.shields.io/github/actions/workflow/status/mzyazuan12/openedit/test.yml?style=flat-square&label=tests" alt="Test status"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-6f61f0?style=flat-square" alt="MIT licence"></a> <img src="https://img.shields.io/badge/platform-macOS-6f61f0?style=flat-square" alt="Platform: macOS">
+
+<a href="#get-started"><img src="https://img.shields.io/badge/Get_started-6f61f0?style=for-the-badge" height="40" alt="Get started"></a> <a href="docs/FEATURES.md"><img src="https://img.shields.io/badge/All_features-26262b?style=for-the-badge" height="40" alt="All features"></a>
+
+<img src="docs/images/editor.png" width="1000" alt="Openedit with a three-clip project open: media on the left, the player in the middle, settings on the right and the timeline below">
+
+<sub>A three-clip project with two titles, two transitions and a filter.</sub>
+
+</div>
 
 > **Early version, in active development.** Everything listed here works and has been tried in the running app. What is still missing is under [Not done yet](#not-done-yet), and [docs/FEATURES.md](docs/FEATURES.md) goes through every area.
 
@@ -43,7 +58,7 @@ A free, open-source video editor for the desktop. Multi-track timeline, titles, 
 - MP3, WAV, AAC and FLAC sound, GIF, still frames, and SRT or TXT captions
 - Export several clips at once
 
-## Run it
+## Get started
 
 You need [Node.js](https://nodejs.org) 22 or newer.
 
